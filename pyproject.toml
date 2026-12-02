@@ -1,0 +1,7 @@
+[tool.pyright]
+extraPaths = ["backend"]
+
+[tool.pyrefly]
+extraPaths = ["backend"]
+project_includes = ["backend"]
+search_path = ["backend"]

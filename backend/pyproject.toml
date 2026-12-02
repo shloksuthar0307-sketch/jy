@@ -1,0 +1,7 @@
+# Pyrefly local config for the Django backend.
+# Tells Pyrefly to treat d:\joytieng\backend as the import root,
+# so `apps.core.models`, `apps.orders.models` etc. resolve correctly.
+[tool.pyrefly]
+extraPaths = ["."]
+project_includes = ["."]
+search_path = ["."]

@@ -1,0 +1,191 @@
+# ==========================================
+# Jyoti Engineering — Git Ignore Specification
+# ==========================================
+
+# ------------------------------------------
+# Documentation & Markdown Files
+# ------------------------------------------
+# Keep project documentation local; track only README.md and required security/deploy docs
+*.md
+!README.md
+!docs/security.md
+!deploy/*.md
+!deploy/**/*.md
+mdfile/
+mdfile
+docs/plans/
+
+# ------------------------------------------
+# Environment Variables & Secrets
+# ------------------------------------------
+.env
+.env.*
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+*.env
+backend/.env
+frontend/.env
+!*.env.example
+!**/.env.example
+
+# Sensitive credentials & keys
+*.pem
+*.key
+*.cert
+*.crt
+*.pfx
+*.p12
+
+# ------------------------------------------
+# Dependencies & Package Managers
+# ------------------------------------------
+node_modules/
+**/node_modules/
+jspm_packages/
+web_modules/
+.pnp/
+.pnp.js
+
+# ------------------------------------------
+# Build Outputs & Bundler Caches
+# ------------------------------------------
+dist/
+dist-ssr/
+frontend/dist/
+build/
+out/
+*.local
+.vite/
+frontend/.vite/
+**/node_modules/.vite/
+*.tsbuildinfo
+.eslintcache
+.stylelintcache
+
+# ------------------------------------------
+# Logs
+# ------------------------------------------
+logs/
+backend/logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# ------------------------------------------
+# Python & Django
+# ------------------------------------------
+__pycache__/
+**/__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+*.egg-info/
+.installed.cfg
+*.egg
+*.manifest
+*.spec
+
+# Django Static Collection & User Media Uploads
+staticfiles/
+backend/staticfiles/
+static_collected/
+media/
+backend/media/*
+!backend/media/**/.gitkeep
+backend/media/quotation_attachments/*
+!backend/media/quotation_attachments/.gitkeep
+
+# ------------------------------------------
+# SQLite & Databases
+# ------------------------------------------
+*.sqlite3
+*.sqlite3-journal
+*.sqlite3-wal
+*.sqlite3-shm
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+backend/db.sqlite3
+backend/db.sqlite3-journal
+backend/db.sqlite3-wal
+backend/db.sqlite3-shm
+*.sql.gz
+*.dump
+
+# ------------------------------------------
+# Virtual Environments
+# ------------------------------------------
+venv/
+.venv/
+env/
+ENV/
+backend/venv/
+backend/.venv/
+env.bak/
+venv.bak/
+
+# ------------------------------------------
+# Testing, Coverage & Linters
+# ------------------------------------------
+.pytest_cache/
+**/.pytest_cache/
+.coverage
+.coverage.*
+coverage.xml
+nosetests.xml
+htmlcov/
+.hypothesis/
+.tox/
+.nox/
+.mypy_cache/
+**/.mypy_cache/
+.pyre/
+.pytype/
+.ruff_cache/
+**/.ruff_cache/
+
+# ------------------------------------------
+# Editor & OS Files
+# ------------------------------------------
+# Windows
+Thumbs.db
+Thumbs.db:encryptable
+ehthumbs.db
+ehthumbs_vista.db
+[Dd]esktop.ini
+$RECYCLE.BIN/
+*.stackdump
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+.DocumentRevisions-V100
+.fseventsd
+.Spotlight-V100
+.TemporaryItems
+.Trashes
+
+# Editors & IDEs
+.vscode/
+.idea/
+*.swp
+*.swo
+*.swn
+*.sw?
+*~
+*.sublime-project
+*.sublime-workspace
+*.suo
+*.sln
+
+
+MASTER FULL-STACK.txt
