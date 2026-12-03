@@ -1,31 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { paymentAdminApi } from '../../../services/paymentAdminApi';
 import { PaymentTransaction, PaymentTransactionDetail } from '../../../types/paymentAdmin';
-import {
-  CreditCard,
-  CheckCircle2,
-  XCircle,
-  Clock,
-  Scale,
-  AlertTriangle,
-  RotateCcw,
-  Search,
-  Filter,
-  ArrowRight,
-  ShieldAlert,
-  Layers,
-  ChevronRight,
-  Activity,
-  Calendar
-} from 'lucide-react';
+import { TextureCard, luxuryInputClassName } from '../../../components/cult';
+import { CreditCard, Search, ShieldAlert, Activity } from 'lucide-react';
 
 interface PaymentsLifecyclePageProps {
   onSelectTransaction?: (id: string) => void;
 }
 
-export const PaymentsLifecyclePage: React.FC<PaymentsLifecyclePageProps> = ({
-  onSelectTransaction,
-}) => {
+export const PaymentsLifecyclePage: React.FC<PaymentsLifecyclePageProps> = () => {
   const [activeTab, setActiveTab] = useState<string>('all');
   const [payments, setPayments] = useState<PaymentTransaction[]>([]);
   const [loading, setLoading] = useState(true);
@@ -89,7 +72,6 @@ export const PaymentsLifecyclePage: React.FC<PaymentsLifecyclePageProps> = ({
       maximumFractionDigits: 2,
     }).format(Number(val) || 0);
 
-  // Derive 7-step lifecycle progression for the selected payment
   const getLifecycleMilestones = (p: PaymentTransactionDetail | null) => {
     if (!p) return [];
 
@@ -174,16 +156,17 @@ export const PaymentsLifecyclePage: React.FC<PaymentsLifecyclePageProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Title */}
       <div>
-        <h1 className="text-xl font-bold text-white tracking-tight">Payment Lifecycle Management</h1>
-        <p className="text-xs text-slate-400 mt-0.5">
+        <h1 className="font-serif text-2xl sm:text-3xl text-[#F8F4EE] font-normal">
+          Payment Lifecycle Management
+        </h1>
+        <p className="text-xs text-[#B9AD9D] mt-0.5 font-light">
           End-to-end observation and reconciliation tracking across all gateway milestones.
         </p>
       </div>
 
       {/* Tabs */}
-      <div className="flex items-center gap-1 overflow-x-auto pb-1 border-b border-slate-800 text-xs custom-scrollbar">
+      <div className="flex items-center gap-1.5 overflow-x-auto pb-2 border-b border-[#3B3027] text-xs custom-scrollbar">
         {LIFECYCLE_TABS.map((tab) => (
           <button
             key={tab.id}
@@ -191,10 +174,10 @@ export const PaymentsLifecyclePage: React.FC<PaymentsLifecyclePageProps> = ({
               setActiveTab(tab.id);
               setSelectedPayment(null);
             }}
-            className={`px-3 py-2 rounded-lg font-medium whitespace-nowrap transition-all ${
+            className={`px-3 py-2 rounded-sm font-medium whitespace-nowrap transition-all ${
               activeTab === tab.id
-                ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
-                : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/40'
+                ? 'bg-[#DCC7A1] text-[#11100E]'
+                : 'text-[#B9AD9D] hover:text-[#F8F4EE] hover:bg-[#1C1916]'
             }`}
           >
             {tab.label}
@@ -202,28 +185,28 @@ export const PaymentsLifecyclePage: React.FC<PaymentsLifecyclePageProps> = ({
         ))}
       </div>
 
-      {/* Split View: Payment list & Lifecycle Detail */}
+      {/* Split View */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Left: Payment items list (5 cols) */}
+        {/* Left: Payment items list */}
         <div className="lg:col-span-5 space-y-3">
           <form onSubmit={handleSearchSubmit} className="relative">
-            <Search size={14} className="absolute left-3 top-2.5 text-slate-400" />
+            <Search size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#B9AD9D]" />
             <input
               type="text"
               placeholder="Filter payments..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="w-full pl-9 pr-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-slate-200 placeholder-slate-500 text-xs focus:outline-none"
+              className={`${luxuryInputClassName} pl-10`}
             />
           </form>
 
           <div className="space-y-2 max-h-[700px] overflow-y-auto pr-1 custom-scrollbar">
             {loading ? (
-              <div className="p-8 text-center text-slate-500 text-xs">Loading payment records...</div>
+              <div className="p-8 text-center text-[#B9AD9D] text-xs">Loading payment records...</div>
             ) : payments.length === 0 ? (
-              <div className="p-8 text-center text-slate-500 text-xs bg-slate-900/50 rounded-xl border border-slate-800">
+              <TextureCard className="p-8 text-center text-[#B9AD9D] text-xs">
                 No payments in this lifecycle category.
-              </div>
+              </TextureCard>
             ) : (
               payments.map((p) => {
                 const isSelected = selectedPayment?.id === p.id;
@@ -231,33 +214,35 @@ export const PaymentsLifecyclePage: React.FC<PaymentsLifecyclePageProps> = ({
                   <div
                     key={p.id}
                     onClick={() => loadDetail(p.id)}
-                    className={`p-3.5 rounded-xl border transition-all cursor-pointer ${
+                    className={`p-3.5 rounded-sm border transition-all cursor-pointer ${
                       isSelected
-                        ? 'bg-slate-800/90 border-emerald-500/50 shadow-md shadow-emerald-500/5'
-                        : 'bg-slate-900/70 border-slate-800 hover:bg-slate-850 hover:border-slate-700'
+                        ? 'bg-[#1C1916] border-[#DCC7A1]'
+                        : 'bg-[#1C1916]/60 border-[#3B3027] hover:border-[#6F4E37]'
                     }`}
                   >
                     <div className="flex items-center justify-between">
-                      <span className="font-semibold text-slate-200 text-xs">{p.order_number}</span>
-                      <span className="font-mono font-bold text-white text-xs">{formatINR(p.amount)}</span>
+                      <span className="font-medium text-[#F8F4EE] text-xs">{p.order_number}</span>
+                      <span className="font-mono font-medium text-[#DCC7A1] text-xs">
+                        {formatINR(p.amount)}
+                      </span>
                     </div>
 
-                    <div className="flex items-center justify-between mt-2 text-[11px] text-slate-400">
+                    <div className="flex items-center justify-between mt-2 text-[11px] text-[#B9AD9D]">
                       <span className="truncate max-w-[160px]">{p.customer_name}</span>
                       <span
-                        className={`px-1.5 py-0.5 rounded text-[10px] font-mono ${
+                        className={`px-1.5 py-0.5 rounded-sm text-[10px] font-mono border ${
                           p.status === 'SUCCESS'
-                            ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/20'
+                            ? 'bg-[#DCC7A1]/15 text-[#DCC7A1] border-[#DCC7A1]/40'
                             : p.status === 'FAILED'
-                            ? 'bg-rose-500/15 text-rose-400'
-                            : 'bg-yellow-500/15 text-yellow-400'
+                            ? 'bg-[#6F4E37]/25 text-[#E7D5B5] border-[#6F4E37]'
+                            : 'bg-[#11100E] text-[#B9AD9D] border-[#3B3027]'
                         }`}
                       >
                         {p.status}
                       </span>
                     </div>
 
-                    <div className="flex items-center justify-between mt-2 pt-2 border-t border-slate-800/60 text-[10px] font-mono text-slate-500">
+                    <div className="flex items-center justify-between mt-2 pt-2 border-t border-[#3B3027] text-[10px] font-mono text-[#B9AD9D]">
                       <span>{p.provider}</span>
                       <span>{p.settlement_state}</span>
                     </div>
@@ -268,36 +253,35 @@ export const PaymentsLifecyclePage: React.FC<PaymentsLifecyclePageProps> = ({
           </div>
         </div>
 
-        {/* Right: Detailed 7-step visualizer (7 cols) */}
+        {/* Right: Detailed 7-step visualizer */}
         <div className="lg:col-span-7">
           {selectedPayment ? (
-            <div className="p-6 rounded-2xl bg-slate-900/90 border border-slate-800 space-y-6">
-              {/* Payment Summary Header */}
-              <div className="flex items-center justify-between border-b border-slate-800 pb-4">
+            <TextureCard className="p-6 space-y-6">
+              <div className="flex items-center justify-between border-b border-[#3B3027] pb-4">
                 <div>
                   <div className="flex items-center gap-2">
-                    <h2 className="text-base font-bold text-white">{selectedPayment.order_number}</h2>
-                    <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+                    <h2 className="font-serif text-xl text-[#F8F4EE]">{selectedPayment.order_number}</h2>
+                    <span className="px-2 py-0.5 rounded-sm text-[10px] font-mono bg-[#11100E] text-[#DCC7A1] border border-[#3B3027]">
                       {selectedPayment.provider}
                     </span>
                   </div>
-                  <div className="text-xs text-slate-400 mt-1">
-                    Customer: <span className="text-slate-200">{selectedPayment.customer_name}</span> ({selectedPayment.customer_email})
+                  <div className="text-xs text-[#B9AD9D] mt-1">
+                    Customer: <span className="text-[#F8F4EE]">{selectedPayment.customer_name}</span> (
+                    {selectedPayment.customer_email})
                   </div>
                 </div>
 
                 <div className="text-right">
-                  <div className="text-lg font-bold text-white font-mono">{formatINR(selectedPayment.amount)}</div>
-                  <div className="text-[11px] font-mono text-emerald-400 uppercase">
+                  <div className="text-lg font-serif text-[#F8F4EE]">{formatINR(selectedPayment.amount)}</div>
+                  <div className="text-[11px] font-mono text-[#DCC7A1] uppercase">
                     {selectedPayment.settlement_state}
                   </div>
                 </div>
               </div>
 
-              {/* 7-Step Visual Pipeline */}
               <div className="space-y-4">
-                <h3 className="text-xs font-semibold text-slate-300 uppercase tracking-wider flex items-center gap-2">
-                  <Activity size={14} className="text-emerald-400" />
+                <h3 className="text-xs font-medium text-[#DCC7A1] uppercase tracking-[0.18em] flex items-center gap-2">
+                  <Activity size={14} />
                   <span>Authoritative Lifecycle Milestones</span>
                 </h3>
 
@@ -305,39 +289,39 @@ export const PaymentsLifecyclePage: React.FC<PaymentsLifecyclePageProps> = ({
                   {getLifecycleMilestones(selectedPayment).map((m) => (
                     <div
                       key={m.step}
-                      className={`p-3.5 rounded-xl border transition-all ${
+                      className={`p-3.5 rounded-sm border transition-all ${
                         m.done
-                          ? 'bg-slate-950/80 border-slate-800'
+                          ? 'bg-[#11100E] border-[#3B3027]'
                           : m.current
-                          ? 'bg-yellow-950/20 border-yellow-500/40'
-                          : 'bg-slate-950/30 border-slate-900 opacity-60'
+                          ? 'bg-[#11100E] border-[#DCC7A1]/60'
+                          : 'bg-[#11100E]/40 border-[#3B3027]/60 opacity-65'
                       }`}
                     >
                       <div className="flex items-start gap-3">
                         <div
-                          className={`w-6 h-6 rounded-full flex items-center justify-center font-bold text-xs mt-0.5 shrink-0 ${
+                          className={`w-6 h-6 rounded-sm flex items-center justify-center font-medium text-xs mt-0.5 shrink-0 border ${
                             m.done
-                              ? 'bg-emerald-500 text-white shadow-sm shadow-emerald-500/30'
+                              ? 'bg-[#DCC7A1] text-[#11100E] border-[#DCC7A1]'
                               : m.current
-                              ? 'bg-yellow-500 text-slate-900 animate-pulse'
-                              : 'bg-slate-800 text-slate-500'
+                              ? 'bg-[#6F4E37] text-[#F8F4EE] border-[#DCC7A1]'
+                              : 'bg-[#1C1916] text-[#B9AD9D] border-[#3B3027]'
                           }`}
                         >
                           {m.done ? '✓' : m.step}
                         </div>
 
                         <div className="flex-1">
-                          <div className="flex items-center justify-between">
-                            <span className="text-xs font-semibold text-slate-200">{m.title}</span>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-medium text-[#F8F4EE]">{m.title}</span>
                             {m.badge && (
-                              <span className="text-[9px] font-mono font-medium px-1.5 py-0.5 rounded bg-yellow-500/10 text-yellow-400 border border-yellow-500/20">
+                              <span className="text-[9px] font-mono px-1.5 py-0.5 rounded-sm bg-[#1C1916] text-[#DCC7A1] border border-[#6F4E37]">
                                 {m.badge}
                               </span>
                             )}
                           </div>
-                          <p className="text-[11px] text-slate-400 mt-0.5">{m.desc}</p>
+                          <p className="text-[11px] text-[#B9AD9D] mt-0.5 font-light">{m.desc}</p>
                           {m.timestamp && (
-                            <div className="text-[10px] font-mono text-slate-500 mt-1">
+                            <div className="text-[10px] font-mono text-[#B9AD9D]/80 mt-1">
                               Recorded: {new Date(m.timestamp).toLocaleString('en-IN')}
                             </div>
                           )}
@@ -348,23 +332,21 @@ export const PaymentsLifecyclePage: React.FC<PaymentsLifecyclePageProps> = ({
                 </div>
               </div>
 
-              {/* Invariant Note */}
-              <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 text-[11px] text-slate-400 space-y-1">
-                <div className="font-semibold text-emerald-400 flex items-center gap-1.5">
+              <div className="p-4 rounded-sm bg-[#11100E] border border-[#3B3027] text-[11px] text-[#B9AD9D] space-y-1 font-light">
+                <div className="font-medium text-[#DCC7A1] flex items-center gap-1.5">
                   <ShieldAlert size={14} />
                   <span>Settlement Invariant Protection:</span>
                 </div>
                 <div>
-                  Administrators cannot manually mark payments as successful without independent banking
-                  verification and settlement statement references.
+                  Administrators cannot manually mark payments as successful without independent banking verification and settlement statement references.
                 </div>
               </div>
-            </div>
+            </TextureCard>
           ) : (
-            <div className="h-full min-h-[400px] flex flex-col items-center justify-center text-slate-500 text-xs p-8 rounded-2xl bg-slate-900/50 border border-slate-800">
-              <CreditCard size={32} className="text-slate-600 mb-2" />
+            <TextureCard className="h-full min-h-[400px] flex flex-col items-center justify-center text-[#B9AD9D] text-xs p-8">
+              <CreditCard size={32} className="text-[#6F4E37] mb-2" />
               <span>Select a payment from the left ledger to inspect its full 7-step lifecycle history.</span>
-            </div>
+            </TextureCard>
           )}
         </div>
       </div>

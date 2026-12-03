@@ -1,33 +1,20 @@
 import React, { useEffect, useState } from 'react';
 import { paymentAdminApi } from '../../../services/paymentAdminApi';
 import { AuditLogItem } from '../../../types/paymentAdmin';
-import {
-  ShieldAlert,
-  Search,
-  Filter,
-  Eye,
-  Clock,
-  User,
-  Activity,
-  X,
-  ChevronLeft,
-  ChevronRight
-} from 'lucide-react';
+import { TextureCard, LuxuryButton, luxuryInputClassName } from '../../../components/cult';
+import { ShieldAlert, Search, X, ChevronLeft, ChevronRight } from 'lucide-react';
 
 export const AuditLogsPage: React.FC = () => {
   const [logs, setLogs] = useState<AuditLogItem[]>([]);
   const [totalCount, setTotalCount] = useState(0);
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(25);
+  const [pageSize] = useState(25);
   const [totalPages, setTotalPages] = useState(1);
   const [loading, setLoading] = useState(true);
 
-  // Filters
   const [actionSearch, setActionSearch] = useState('');
   const [targetType, setTargetType] = useState('');
   const [adminEmail, setAdminEmail] = useState('');
-
-  // Selected Log for JSON state diff
   const [selectedLog, setSelectedLog] = useState<AuditLogItem | null>(null);
 
   const fetchLogs = async () => {
@@ -62,24 +49,24 @@ export const AuditLogsPage: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      {/* Title */}
       <div>
-        <h1 className="text-xl font-bold text-white tracking-tight">Administrative Audit Logs</h1>
-        <p className="text-xs text-slate-400 mt-0.5">
+        <h1 className="font-serif text-2xl sm:text-3xl text-[#F8F4EE] font-normal">
+          Administrative Audit Logs
+        </h1>
+        <p className="text-xs text-[#B9AD9D] mt-0.5 font-light">
           Append-only cryptographic security ledger tracking administrative decisions, role modifications, and manual reconciliations.
         </p>
       </div>
 
-      {/* Filter Toolbar */}
-      <div className="p-4 rounded-xl bg-slate-900/90 border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+      <TextureCard className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
         <form onSubmit={handleSearchSubmit} className="flex-1 max-w-md relative">
-          <Search size={14} className="absolute left-3 top-2.5 text-slate-400" />
+          <Search size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#B9AD9D]" />
           <input
             type="text"
             placeholder="Search by action, reason, or admin email..."
             value={actionSearch}
             onChange={(e) => setActionSearch(e.target.value)}
-            className="w-full pl-9 pr-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-slate-200 placeholder-slate-500 text-xs focus:outline-none"
+            className={`${luxuryInputClassName} pl-10`}
           />
         </form>
 
@@ -90,7 +77,7 @@ export const AuditLogsPage: React.FC = () => {
               setTargetType(e.target.value);
               setPage(1);
             }}
-            className="px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-slate-300 text-xs focus:outline-none"
+            className={`${luxuryInputClassName} w-auto min-w-[175px]`}
           >
             <option value="">All Resource Types</option>
             <option value="PAYMENT">Payment</option>
@@ -107,70 +94,67 @@ export const AuditLogsPage: React.FC = () => {
               setAdminEmail('');
               setPage(1);
             }}
-            className="px-2.5 py-1.5 text-slate-400 hover:text-white"
+            className="px-2.5 py-1.5 text-[#B9AD9D] hover:text-[#F8F4EE]"
           >
             Reset
           </button>
         </div>
-      </div>
+      </TextureCard>
 
-      {/* Audit Logs Table */}
-      <div className="rounded-2xl bg-slate-900/80 border border-slate-800 overflow-hidden shadow-sm">
+      <TextureCard className="overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead>
-              <tr className="border-b border-slate-800 bg-slate-950/60 text-slate-400 font-semibold tracking-wider uppercase text-[11px]">
-                <th className="py-3 px-4">Action Performed</th>
-                <th className="py-3 px-4">Admin Email / Role</th>
-                <th className="py-3 px-4">Target Resource</th>
-                <th className="py-3 px-4">Reason / Notes</th>
-                <th className="py-3 px-4">Client IP</th>
-                <th className="py-3 px-4">Timestamp</th>
-                <th className="py-3 px-4 text-right">State Diff</th>
+              <tr className="border-b border-[#3B3027] bg-[#11100E] text-[#DCC7A1] font-medium tracking-[0.15em] uppercase text-[10px]">
+                <th className="py-3.5 px-4">Action Performed</th>
+                <th className="py-3.5 px-4">Admin Email / Role</th>
+                <th className="py-3.5 px-4">Target Resource</th>
+                <th className="py-3.5 px-4">Reason / Notes</th>
+                <th className="py-3.5 px-4">Client IP</th>
+                <th className="py-3.5 px-4">Timestamp</th>
+                <th className="py-3.5 px-4 text-right">State Diff</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-800/60">
+            <tbody className="divide-y divide-[#3B3027]">
               {loading ? (
                 <tr>
-                  <td colSpan={7} className="py-12 text-center text-slate-400">
+                  <td colSpan={7} className="py-12 text-center text-[#B9AD9D]">
                     Loading append-only audit trail...
                   </td>
                 </tr>
               ) : logs.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-12 text-center text-slate-500">
+                  <td colSpan={7} className="py-12 text-center text-[#B9AD9D]">
                     No administrative actions recorded yet.
                   </td>
                 </tr>
               ) : (
                 logs.map((log) => (
-                  <tr key={log.id} className="hover:bg-slate-800/30 transition-colors">
+                  <tr key={log.id} className="hover:bg-[#11100E]/50 transition-colors">
                     <td className="py-3 px-4">
-                      <span className="font-mono font-bold text-slate-200 text-[11px]">
-                        {log.action}
-                      </span>
+                      <span className="font-mono font-medium text-[#F8F4EE] text-[11px]">{log.action}</span>
                     </td>
 
                     <td className="py-3 px-4">
-                      <div className="font-medium text-slate-300">{log.admin_email}</div>
-                      <div className="text-[10px] font-mono text-emerald-400 uppercase">{log.admin_role}</div>
+                      <div className="font-medium text-[#F8F4EE]">{log.admin_email}</div>
+                      <div className="text-[10px] font-mono text-[#DCC7A1] uppercase">{log.admin_role}</div>
                     </td>
 
                     <td className="py-3 px-4">
-                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">
+                      <span className="text-[10px] font-mono px-2 py-0.5 rounded-sm bg-[#11100E] border border-[#3B3027] text-[#B9AD9D]">
                         {log.target_resource_type}: {log.target_resource_id.slice(0, 12)}...
                       </span>
                     </td>
 
-                    <td className="py-3 px-4 text-slate-400 max-w-[200px] truncate" title={log.reason}>
+                    <td className="py-3 px-4 text-[#B9AD9D] max-w-[200px] truncate" title={log.reason}>
                       {log.reason || '—'}
                     </td>
 
-                    <td className="py-3 px-4 font-mono text-[11px] text-slate-500">
+                    <td className="py-3 px-4 font-mono text-[11px] text-[#B9AD9D]">
                       {log.ip_address || '127.0.0.1'}
                     </td>
 
-                    <td className="py-3 px-4 text-slate-400 text-[11px] whitespace-nowrap">
+                    <td className="py-3 px-4 text-[#B9AD9D] text-[11px] whitespace-nowrap">
                       {new Date(log.timestamp).toLocaleString('en-IN', {
                         day: '2-digit',
                         month: 'short',
@@ -184,7 +168,7 @@ export const AuditLogsPage: React.FC = () => {
                     <td className="py-3 px-4 text-right">
                       <button
                         onClick={() => setSelectedLog(log)}
-                        className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium"
+                        className="px-2.5 py-1 rounded-sm bg-[#11100E] border border-[#3B3027] hover:border-[#DCC7A1] text-[#F8F4EE] text-xs font-medium"
                       >
                         Inspect Diff
                       </button>
@@ -196,92 +180,91 @@ export const AuditLogsPage: React.FC = () => {
           </table>
         </div>
 
-        {/* Pagination Bar */}
-        <div className="p-4 border-t border-slate-800 bg-slate-950/40 flex items-center justify-between text-xs text-slate-400">
+        <div className="p-4 border-t border-[#3B3027] bg-[#11100E]/60 flex items-center justify-between text-xs text-[#B9AD9D]">
           <div>
-            Showing <span className="text-slate-200 font-semibold">{logs.length}</span> of{' '}
-            <span className="text-slate-200 font-semibold">{totalCount}</span> audit records
+            Showing <span className="text-[#F8F4EE] font-medium">{logs.length}</span> of{' '}
+            <span className="text-[#F8F4EE] font-medium">{totalCount}</span> audit records
           </div>
 
           <div className="flex items-center gap-1">
             <button
               disabled={page <= 1}
               onClick={() => setPage(page - 1)}
-              className="p-1.5 rounded bg-slate-800 text-slate-300 hover:bg-slate-700 disabled:opacity-40"
+              className="p-1.5 rounded-sm bg-[#1C1916] border border-[#3B3027] text-[#F8F4EE] hover:border-[#DCC7A1] disabled:opacity-40"
             >
               <ChevronLeft size={16} />
             </button>
-            <span className="px-2">Page {page} of {totalPages || 1}</span>
+            <span className="px-2">
+              Page {page} of {totalPages || 1}
+            </span>
             <button
               disabled={page >= totalPages}
               onClick={() => setPage(page + 1)}
-              className="p-1.5 rounded bg-slate-800 text-slate-300 hover:bg-slate-700 disabled:opacity-40"
+              className="p-1.5 rounded-sm bg-[#1C1916] border border-[#3B3027] text-[#F8F4EE] hover:border-[#DCC7A1] disabled:opacity-40"
             >
               <ChevronRight size={16} />
             </button>
           </div>
         </div>
-      </div>
+      </TextureCard>
 
-      {/* State Diff Modal */}
       {selectedLog && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
-          <div className="w-full max-w-2xl bg-slate-900 border border-slate-800 rounded-2xl shadow-2xl p-6 space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#11100E]/85 backdrop-blur-sm p-4">
+          <TextureCard className="w-full max-w-2xl p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-[#3B3027] pb-3">
               <div className="flex items-center gap-2">
-                <ShieldAlert size={18} className="text-emerald-400" />
-                <h3 className="text-sm font-bold text-white">
+                <ShieldAlert size={18} className="text-[#DCC7A1]" />
+                <h3 className="font-serif text-lg text-[#F8F4EE]">
                   Audit State Diff: {selectedLog.action}
                 </h3>
               </div>
-              <button onClick={() => setSelectedLog(null)} className="text-slate-400 hover:text-white">
+              <button onClick={() => setSelectedLog(null)} className="text-[#B9AD9D] hover:text-[#F8F4EE]">
                 <X size={18} />
               </button>
             </div>
 
             <div className="space-y-3 text-xs">
-              <div className="grid grid-cols-2 gap-3 text-slate-300">
+              <div className="grid grid-cols-2 gap-3 text-[#F8F4EE]">
                 <div>
-                  <span className="text-slate-500">Admin:</span> {selectedLog.admin_email} ({selectedLog.admin_role})
+                  <span className="text-[#B9AD9D]">Admin:</span> {selectedLog.admin_email} (
+                  {selectedLog.admin_role})
                 </div>
                 <div>
-                  <span className="text-slate-500">Target:</span> {selectedLog.target_resource_type}:{selectedLog.target_resource_id}
+                  <span className="text-[#B9AD9D]">Target:</span> {selectedLog.target_resource_type}:
+                  {selectedLog.target_resource_id}
                 </div>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                  <div className="text-slate-400 font-semibold mb-1">Previous State:</div>
-                  <pre className="p-3 rounded-xl bg-slate-950 border border-slate-800 text-slate-400 text-[11px] overflow-x-auto h-40 font-mono">
+                  <div className="text-[#B9AD9D] font-medium mb-1">Previous State:</div>
+                  <pre className="p-3 rounded-sm bg-[#11100E] border border-[#3B3027] text-[#B9AD9D] text-[11px] overflow-x-auto h-40 font-mono">
                     {JSON.stringify(selectedLog.previous_state, null, 2)}
                   </pre>
                 </div>
 
                 <div>
-                  <div className="text-emerald-400 font-semibold mb-1">New State:</div>
-                  <pre className="p-3 rounded-xl bg-slate-950 border border-slate-800 text-emerald-400 text-[11px] overflow-x-auto h-40 font-mono">
+                  <div className="text-[#DCC7A1] font-medium mb-1">New State:</div>
+                  <pre className="p-3 rounded-sm bg-[#11100E] border border-[#3B3027] text-[#DCC7A1] text-[11px] overflow-x-auto h-40 font-mono">
                     {JSON.stringify(selectedLog.new_state, null, 2)}
                   </pre>
                 </div>
               </div>
             </div>
 
-            <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 text-slate-400 text-[11px]">
-              <span className="text-slate-200 font-medium">Audit Reason:</span> {selectedLog.reason || 'None provided'}
+            <div className="p-3 rounded-sm bg-[#11100E] border border-[#3B3027] text-[#B9AD9D] text-[11px]">
+              <span className="text-[#F8F4EE] font-medium">Audit Reason:</span>{' '}
+              {selectedLog.reason || 'None provided'}
             </div>
 
-            <div className="flex justify-end pt-2 border-t border-slate-800">
-              <button
-                onClick={() => setSelectedLog(null)}
-                className="px-4 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium"
-              >
+            <div className="flex justify-end pt-2 border-t border-[#3B3027]">
+              <LuxuryButton variant="subtle" size="sm" onClick={() => setSelectedLog(null)}>
                 Close
-              </button>
+              </LuxuryButton>
             </div>
-          </div>
+          </TextureCard>
         </div>
       )}
     </div>
   );
 };
-

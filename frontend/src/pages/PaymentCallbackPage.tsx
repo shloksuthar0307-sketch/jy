@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
+import { TextureCard, RevealSection, LuxuryLinkButton } from '../components/cult';
 import { AlertCircle, CheckCircle2, Clock, Loader2, ShieldCheck, XCircle } from 'lucide-react';
 
 interface PaymentStatusPayload {
@@ -116,7 +117,7 @@ export const PaymentCallbackPage: React.FC = () => {
   if (authLoading) {
     return (
       <div className="bg-[#11100E] text-[#F8F4EE] min-h-[70vh] flex items-center justify-center">
-        <div className="flex items-center gap-2 text-xs text-[#B9AD9D]">
+        <div className="flex items-center gap-2 text-xs uppercase tracking-[0.18em] text-[#B9AD9D]">
           <Loader2 className="w-4 h-4 animate-spin text-[#DCC7A1]" />
           <span>Restoring authenticated session...</span>
         </div>
@@ -128,19 +129,16 @@ export const PaymentCallbackPage: React.FC = () => {
     const loginRedirect = encodeURIComponent(`${location.pathname}${location.search}`);
     return (
       <div className="bg-[#11100E] text-[#F8F4EE] min-h-[70vh] flex items-center justify-center px-4">
-        <div className="max-w-md w-full bg-[#1C1916] border border-[#3B3027] p-8 rounded-sm text-center space-y-5">
+        <TextureCard className="max-w-md w-full p-8 sm:p-10 text-center space-y-5">
           <ShieldCheck className="w-10 h-10 text-[#DCC7A1] mx-auto" />
           <h1 className="font-serif text-2xl text-[#F8F4EE]">Sign In to Verify Payment</h1>
-          <p className="text-xs text-[#B9AD9D] leading-relaxed">
+          <p className="text-xs text-[#B9AD9D] font-light leading-relaxed">
             Please sign in to your JyotiMirrors account to view live bank settlement status for your UPI payment.
           </p>
-          <Link
-            to={`/login?redirect=${loginRedirect}`}
-            className="inline-block px-6 py-3 bg-[#DCC7A1] text-[#11100E] text-xs uppercase tracking-widest font-semibold rounded-sm hover:bg-[#E7D5B5]"
-          >
+          <LuxuryLinkButton to={`/login?redirect=${loginRedirect}`} variant="primary" size="md">
             Sign In to Continue
-          </Link>
-        </div>
+          </LuxuryLinkButton>
+        </TextureCard>
       </div>
     );
   }
@@ -148,132 +146,130 @@ export const PaymentCallbackPage: React.FC = () => {
   if (!paymentId) {
     return (
       <div className="bg-[#11100E] text-[#F8F4EE] min-h-[70vh] flex items-center justify-center px-4">
-        <div className="max-w-md w-full bg-[#1C1916] border border-[#3B3027] p-8 rounded-sm text-center space-y-4">
-          <AlertCircle className="w-10 h-10 text-amber-400 mx-auto" />
+        <TextureCard className="max-w-md w-full p-8 sm:p-10 text-center space-y-4">
+          <AlertCircle className="w-10 h-10 text-[#DCC7A1] mx-auto" />
           <h1 className="font-serif text-2xl text-[#F8F4EE]">Missing Payment Reference</h1>
-          <p className="text-xs text-[#B9AD9D]">
+          <p className="text-xs text-[#B9AD9D] font-light">
             No payment ID was provided in the gateway callback URL.
           </p>
           <div className="pt-2 flex justify-center gap-4 text-xs">
             {queryOrderNumber ? (
-              <Link
+              <LuxuryLinkButton
                 to={`/order-confirmation/${queryOrderNumber}`}
-                className="px-5 py-2.5 bg-[#DCC7A1] text-[#11100E] uppercase tracking-wider font-semibold rounded-sm"
+                variant="primary"
+                size="sm"
               >
                 View Order
-              </Link>
+              </LuxuryLinkButton>
             ) : (
-              <Link
-                to="/dashboard"
-                className="px-5 py-2.5 bg-[#DCC7A1] text-[#11100E] uppercase tracking-wider font-semibold rounded-sm"
-              >
+              <LuxuryLinkButton to="/dashboard" variant="primary" size="sm">
                 Go to Dashboard
-              </Link>
+              </LuxuryLinkButton>
             )}
           </div>
-        </div>
+        </TextureCard>
       </div>
     );
   }
 
   return (
     <div className="bg-[#11100E] text-[#F8F4EE] min-h-[75vh] flex items-center justify-center py-16 px-4">
-      <div className="max-w-lg w-full bg-[#1C1916] border border-[#3B3027] p-8 rounded-sm text-center space-y-6 shadow-2xl">
-        <div className="w-16 h-16 rounded-full bg-[#11100E] border border-[#3B3027] flex items-center justify-center mx-auto">
-          {isSettled ? (
-            <CheckCircle2 className="w-9 h-9 text-emerald-400" />
-          ) : isFailed ? (
-            <XCircle className="w-9 h-9 text-red-400" />
-          ) : isObserved ? (
-            <Clock className="w-9 h-9 text-amber-400 animate-pulse" />
-          ) : (
-            <Loader2 className="w-9 h-9 text-[#DCC7A1] animate-spin" />
-          )}
-        </div>
-
-        <div className="space-y-2">
-          <span className="text-[11px] uppercase tracking-[0.25em] text-[#DCC7A1] font-semibold">
-            YouPI Sovereign UPI Callback
-          </span>
-          <h1 className="font-serif text-2xl sm:text-3xl text-[#F8F4EE]">
-            {isSettled
-              ? 'Bank Settlement Confirmed'
-              : isObserved
-              ? 'Payment Observed — Verifying Settlement'
-              : isFailed
-              ? `Payment ${currentStatus.toLowerCase()}`
-              : 'Verifying UPI Payment...'}
-          </h1>
-          <p className="text-xs text-[#B9AD9D] leading-relaxed">
-            {isSettled
-              ? 'Your payment has been reconciled against our bank ledger. Redirecting to your order confirmation...'
-              : isObserved
-              ? 'Your UPI transfer was observed on the network. We are confirming final bank reconciliation.'
-              : isFailed
-              ? paymentData?.failure_reason ||
-                'This UPI session did not complete. You can retry payment or select Cash on Delivery from your order page.'
-              : 'Polling YouPI gateway for authoritative settlement status...'}
-          </p>
-        </div>
-
-        {errorMsg && (
-          <div className="p-3 bg-red-950/40 border border-red-800 text-red-300 text-xs rounded-sm">
-            {errorMsg}
+      <RevealSection className="max-w-lg w-full">
+        <TextureCard innerFrame className="p-8 sm:p-10 text-center space-y-6">
+          <div className="w-16 h-16 rounded-full bg-[#11100E] border border-[#3B3027] flex items-center justify-center mx-auto">
+            {isSettled ? (
+              <CheckCircle2 className="w-8 h-8 text-[#DCC7A1]" />
+            ) : isFailed ? (
+              <XCircle className="w-8 h-8 text-[#E7D5B5]" />
+            ) : isObserved ? (
+              <Clock className="w-8 h-8 text-[#DCC7A1] animate-pulse" />
+            ) : (
+              <Loader2 className="w-8 h-8 text-[#DCC7A1] animate-spin" />
+            )}
           </div>
-        )}
 
-        <div className="p-4 bg-[#11100E] border border-[#3B3027] rounded-sm text-xs space-y-2 text-left">
-          <div className="flex justify-between">
-            <span className="text-[#B9AD9D]">Payment ID</span>
-            <span className="font-mono text-[#F8F4EE]">{paymentId}</span>
+          <div className="space-y-2">
+            <span className="text-[11px] uppercase tracking-[0.25em] text-[#DCC7A1] font-medium block">
+              YouPI Sovereign UPI Callback
+            </span>
+            <h1 className="font-serif text-2xl sm:text-3xl text-[#F8F4EE]">
+              {isSettled
+                ? 'Bank Settlement Confirmed'
+                : isObserved
+                ? 'Payment Observed — Verifying Settlement'
+                : isFailed
+                ? `Payment ${currentStatus.toLowerCase()}`
+                : 'Verifying UPI Payment...'}
+            </h1>
+            <p className="text-xs text-[#B9AD9D] font-light leading-relaxed">
+              {isSettled
+                ? 'Your payment has been reconciled against our bank ledger. Redirecting to your order confirmation...'
+                : isObserved
+                ? 'Your UPI transfer was observed on the network. We are confirming final bank reconciliation.'
+                : isFailed
+                ? paymentData?.failure_reason ||
+                  'This UPI session did not complete. You can retry payment or select Cash on Delivery from your order page.'
+                : 'Polling YouPI gateway for authoritative settlement status...'}
+            </p>
           </div>
-          {resolvedOrderNumber && (
-            <div className="flex justify-between">
-              <span className="text-[#B9AD9D]">Order Reference</span>
-              <span className="font-mono text-[#DCC7A1]">{resolvedOrderNumber}</span>
+
+          {errorMsg && (
+            <div className="p-3 bg-[#6F4E37]/25 border border-[#6F4E37] text-[#F8F4EE] text-xs rounded-sm">
+              {errorMsg}
             </div>
           )}
-          <div className="flex justify-between">
-            <span className="text-[#B9AD9D]">Gateway Status</span>
-            <span className="font-mono text-[#F8F4EE]">{currentStatus}</span>
+
+          <div className="p-4 bg-[#11100E] border border-[#3B3027] rounded-sm text-xs space-y-2.5 text-left">
+            <div className="flex justify-between">
+              <span className="text-[#B9AD9D]">Payment ID</span>
+              <span className="font-mono text-[#F8F4EE]">{paymentId}</span>
+            </div>
+            {resolvedOrderNumber && (
+              <div className="flex justify-between">
+                <span className="text-[#B9AD9D]">Order Reference</span>
+                <span className="font-mono text-[#DCC7A1]">{resolvedOrderNumber}</span>
+              </div>
+            )}
+            <div className="flex justify-between">
+              <span className="text-[#B9AD9D]">Gateway Status</span>
+              <span className="font-mono text-[#F8F4EE]">{currentStatus}</span>
+            </div>
+            {paymentData?.settlement_state && (
+              <div className="flex justify-between">
+                <span className="text-[#B9AD9D]">Settlement State</span>
+                <span className="font-mono text-[#DCC7A1]">{paymentData.settlement_state}</span>
+              </div>
+            )}
+            {paymentData?.utr_number && (
+              <div className="flex justify-between">
+                <span className="text-[#B9AD9D]">Bank UTR</span>
+                <span className="font-mono text-[#DCC7A1]">{paymentData.utr_number}</span>
+              </div>
+            )}
           </div>
-          {paymentData?.settlement_state && (
-            <div className="flex justify-between">
-              <span className="text-[#B9AD9D]">Settlement State</span>
-              <span className="font-mono text-[#DCC7A1]">{paymentData.settlement_state}</span>
-            </div>
-          )}
-          {paymentData?.utr_number && (
-            <div className="flex justify-between">
-              <span className="text-[#B9AD9D]">Bank UTR</span>
-              <span className="font-mono text-emerald-400">{paymentData.utr_number}</span>
-            </div>
-          )}
-        </div>
 
-        {polling && !isSettled && !isFailed && (
-          <p className="text-[11px] text-[#B9AD9D]">
-            Checking automatically every few seconds. Please do not close this tab.
-          </p>
-        )}
-
-        <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
-          {resolvedOrderNumber && (
-            <Link
-              to={`/order-confirmation/${resolvedOrderNumber}`}
-              className="px-5 py-2.5 bg-[#DCC7A1] text-[#11100E] text-xs uppercase tracking-widest font-semibold rounded-sm hover:bg-[#E7D5B5]"
-            >
-              {isFailed ? 'Retry Payment on Order' : 'View Order Confirmation'}
-            </Link>
+          {polling && !isSettled && !isFailed && (
+            <p className="text-[11px] text-[#B9AD9D] font-light">
+              Checking automatically every few seconds. Please do not close this tab.
+            </p>
           )}
-          <Link
-            to="/dashboard"
-            className="px-5 py-2.5 border border-[#3B3027] text-[#B9AD9D] hover:text-[#F8F4EE] text-xs uppercase tracking-widest font-semibold rounded-sm"
-          >
-            Customer Dashboard
-          </Link>
-        </div>
-      </div>
+
+          <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+            {resolvedOrderNumber && (
+              <LuxuryLinkButton
+                to={`/order-confirmation/${resolvedOrderNumber}`}
+                variant="primary"
+                size="sm"
+              >
+                {isFailed ? 'Retry Payment on Order' : 'View Order Confirmation'}
+              </LuxuryLinkButton>
+            )}
+            <LuxuryLinkButton to="/dashboard" variant="subtle" size="sm">
+              Customer Dashboard
+            </LuxuryLinkButton>
+          </div>
+        </TextureCard>
+      </RevealSection>
     </div>
   );
 };

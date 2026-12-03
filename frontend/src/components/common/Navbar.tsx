@@ -1,8 +1,10 @@
 import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useLocation } from 'react-router-dom';
+import { AnimatePresence, motion } from 'framer-motion';
 import { useAuth } from '../../context/AuthContext';
 import { useCart } from '../../context/CartContext';
-import { ShoppingBag, User as UserIcon, Menu, X, ChevronDown, Shield, CreditCard } from 'lucide-react';
+import { ShoppingBag, User as UserIcon, Menu, X, ChevronDown, Shield, CreditCard, ArrowUpRight } from 'lucide-react';
+import { ARCHITECTURAL_EASE } from '../cult';
 
 export const Navbar: React.FC = () => {
   const { user, logout, isAdmin } = useAuth();
@@ -10,6 +12,7 @@ export const Navbar: React.FC = () => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [productsDropdownOpen, setProductsDropdownOpen] = useState(false);
   const navigate = useNavigate();
+  const location = useLocation();
 
   const categories = [
     { name: 'LED Mirrors', slug: 'led-mirrors' },
@@ -20,27 +23,34 @@ export const Navbar: React.FC = () => {
     { name: 'Custom Long Door Handles', slug: 'custom-long-door-handles' },
   ];
 
+  const isActivePath = (path: string) => location.pathname === path;
+
   return (
-    <header className="sticky top-0 z-50 bg-[#11100E]/95 backdrop-blur-md border-b border-[#3B3027]">
+    <header className="sticky top-0 z-50 bg-[#11100E]/92 backdrop-blur-md border-b border-[#3B3027]">
       {/* Top Heritage Announcement Bar */}
-      <div className="bg-[#1C1916] text-[#B9AD9D] text-[11px] tracking-widest uppercase py-2 px-4 text-center border-b border-[#3B3027]/60">
-        <span>Ahmedabad, Gujarat • 15 Years of Experience • 500+ Projects • 100+ Clients</span>
+      <div className="bg-[#1C1916] text-[#B9AD9D] text-[10px] sm:text-[11px] tracking-[0.24em] uppercase py-2 px-4 text-center border-b border-[#3B3027]">
+        <span>Ahmedabad, Gujarat • 15 Years of Experience • 500+ Completed Projects • 100+ Clients</span>
       </div>
 
-      <nav className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-20 flex items-center justify-between">
+      <nav className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-20 flex items-center justify-between gap-4">
         {/* Brand Logo & Tagline */}
-        <Link to="/" className="flex flex-col group">
-          <span className="font-serif text-2xl sm:text-3xl tracking-wide uppercase font-medium text-[#F8F4EE] group-hover:text-[#E7D5B5] transition-colors">
+        <Link to="/" className="flex flex-col group shrink-0">
+          <span className="font-serif text-2xl sm:text-3xl tracking-[0.08em] uppercase font-normal text-[#F8F4EE] group-hover:text-[#E7D5B5] transition-colors duration-300">
             JyotiMirrors
           </span>
-          <span className="text-[10px] uppercase tracking-[0.25em] text-[#DCC7A1] font-normal">
+          <span className="text-[9px] sm:text-[10px] uppercase tracking-[0.28em] text-[#DCC7A1] font-normal">
             Crafting Reflections of Luxury
           </span>
         </Link>
 
-        {/* Desktop Navigation Links (in Ivory, hover Champagne) */}
-        <div className="hidden lg:flex items-center gap-8 text-sm font-medium tracking-wide">
-          <Link to="/" className="text-[#F8F4EE] hover:text-[#E7D5B5] transition-colors">
+        {/* Desktop Navigation Links */}
+        <div className="hidden lg:flex items-center gap-7 text-xs font-medium tracking-[0.12em] uppercase">
+          <Link
+            to="/"
+            className={`relative py-1 transition-colors duration-300 ${
+              isActivePath('/') ? 'text-[#DCC7A1]' : 'text-[#F8F4EE] hover:text-[#E7D5B5]'
+            }`}
+          >
             Home
           </Link>
 
@@ -53,67 +63,105 @@ export const Navbar: React.FC = () => {
             <Link
               to="/shop"
               onClick={() => setProductsDropdownOpen(false)}
-              className="flex items-center gap-1.5 text-[#F8F4EE] hover:text-[#E7D5B5] transition-colors py-2"
+              className={`flex items-center gap-1.5 py-2 transition-colors duration-300 ${
+                isActivePath('/shop') ? 'text-[#DCC7A1]' : 'text-[#F8F4EE] hover:text-[#E7D5B5]'
+              }`}
             >
               <span>Collection</span>
-              <ChevronDown className="w-3.5 h-3.5 text-[#DCC7A1]" />
+              <ChevronDown
+                className={`w-3.5 h-3.5 text-[#DCC7A1] transition-transform duration-300 ${
+                  productsDropdownOpen ? 'rotate-180' : ''
+                }`}
+              />
             </Link>
 
-            {productsDropdownOpen && (
-              <div className="absolute top-full left-0 w-64 bg-[#1C1916] border border-[#3B3027] shadow-2xl rounded-sm py-2 z-50 animate-fadeIn">
-                <Link
-                  to="/shop"
-                  className="block px-4 py-2 text-xs font-semibold uppercase tracking-wider text-[#DCC7A1] hover:bg-[#11100E] border-b border-[#3B3027]"
-                  onClick={() => setProductsDropdownOpen(false)}
+            <AnimatePresence>
+              {productsDropdownOpen && (
+                <motion.div
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: 6 }}
+                  transition={{ duration: 0.25, ease: ARCHITECTURAL_EASE }}
+                  className="absolute top-full left-0 w-72 bg-[#1C1916] border border-[#3B3027] rounded-sm py-2 z-50 bg-architectural-grain"
                 >
-                  View All Products &rarr;
-                </Link>
-                {categories.map((c) => (
                   <Link
-                    key={c.slug}
-                    to={`/shop?category=${c.slug}`}
-                    className="block px-4 py-2.5 text-xs text-[#B9AD9D] hover:text-[#F8F4EE] hover:bg-[#11100E] transition-colors"
+                    to="/shop"
+                    className="flex items-center justify-between px-5 py-3 text-[11px] font-medium uppercase tracking-[0.18em] text-[#DCC7A1] hover:text-[#E7D5B5] hover:bg-[#11100E] border-b border-[#3B3027] transition-colors"
                     onClick={() => setProductsDropdownOpen(false)}
                   >
-                    {c.name}
+                    <span>View All Masterworks</span>
+                    <ArrowUpRight className="w-3.5 h-3.5" />
                   </Link>
-                ))}
-              </div>
-            )}
+                  <div className="py-1">
+                    {categories.map((c, idx) => (
+                      <Link
+                        key={c.slug}
+                        to={`/shop?category=${c.slug}`}
+                        className="flex items-center justify-between px-5 py-2.5 text-xs normal-case tracking-wide text-[#B9AD9D] hover:text-[#F8F4EE] hover:bg-[#11100E] transition-colors"
+                        onClick={() => setProductsDropdownOpen(false)}
+                      >
+                        <span>{c.name}</span>
+                        <span className="text-[10px] font-mono text-[#6F4E37]">0{idx + 1}</span>
+                      </Link>
+                    ))}
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
 
-          <Link to="/about" className="text-[#F8F4EE] hover:text-[#E7D5B5] transition-colors">
+          <Link
+            to="/about"
+            className={`relative py-1 transition-colors duration-300 ${
+              isActivePath('/about') ? 'text-[#DCC7A1]' : 'text-[#F8F4EE] hover:text-[#E7D5B5]'
+            }`}
+          >
             Why Choose Us
           </Link>
 
-          <Link to="/craftsmanship" className="text-[#F8F4EE] hover:text-[#E7D5B5] transition-colors">
+          <Link
+            to="/craftsmanship"
+            className={`relative py-1 transition-colors duration-300 ${
+              isActivePath('/craftsmanship') ? 'text-[#DCC7A1]' : 'text-[#F8F4EE] hover:text-[#E7D5B5]'
+            }`}
+          >
             Craftsmanship
           </Link>
 
-          <Link to="/projects" className="text-[#F8F4EE] hover:text-[#E7D5B5] transition-colors">
+          <Link
+            to="/projects"
+            className={`relative py-1 transition-colors duration-300 ${
+              isActivePath('/projects') ? 'text-[#DCC7A1]' : 'text-[#F8F4EE] hover:text-[#E7D5B5]'
+            }`}
+          >
             Portfolio
           </Link>
 
-          <Link to="/contact" className="text-[#F8F4EE] hover:text-[#E7D5B5] transition-colors">
+          <Link
+            to="/contact"
+            className={`relative py-1 transition-colors duration-300 ${
+              isActivePath('/contact') ? 'text-[#DCC7A1]' : 'text-[#F8F4EE] hover:text-[#E7D5B5]'
+            }`}
+          >
             Contact
           </Link>
 
-          {/* Premium Outlined "Get a Quote" Button */}
+          {/* Outlined "Get a Quote" Button */}
           <Link
             to="/custom-quote"
-            className="px-5 py-2 text-xs uppercase tracking-widest font-semibold border border-[#DCC7A1] text-[#DCC7A1] hover:bg-[#DCC7A1] hover:text-[#11100E] transition-all duration-300 rounded-sm"
+            className="px-5 py-2.5 text-[11px] uppercase tracking-[0.2em] font-medium border border-[#DCC7A1] text-[#DCC7A1] hover:bg-[#DCC7A1]/10 hover:text-[#E7D5B5] hover:border-[#E7D5B5] transition-all duration-300 rounded-sm"
           >
             Get a Quote
           </Link>
         </div>
 
-        {/* Actions (Admin, Account, Cart, Mobile Toggle) */}
-        <div className="flex items-center gap-5">
+        {/* Actions */}
+        <div className="flex items-center gap-3 sm:gap-4">
           {isAdmin && (
             <>
               <Link
                 to="/admin/dashboard"
-                className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium uppercase tracking-wider bg-[#1C1916] text-[#DCC7A1] border border-[#6F4E37] rounded"
+                className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-medium uppercase tracking-[0.14em] bg-[#1C1916] text-[#DCC7A1] border border-[#6F4E37] hover:border-[#E7D5B5] hover:text-[#E7D5B5] rounded-sm transition-colors"
                 title="Admin Command Center"
               >
                 <Shield className="w-3.5 h-3.5 text-[#DCC7A1]" />
@@ -121,10 +169,10 @@ export const Navbar: React.FC = () => {
               </Link>
               <Link
                 to="/admin/payments"
-                className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium uppercase tracking-wider bg-blue-950/40 text-blue-300 border border-blue-800/40 hover:bg-blue-900/40 rounded transition-colors"
+                className="hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-medium uppercase tracking-[0.14em] bg-[#1C1916] text-[#F8F4EE] border border-[#3B3027] hover:border-[#DCC7A1] hover:text-[#E7D5B5] rounded-sm transition-colors"
                 title="YouPI-PG Payment Gateway Admin"
               >
-                <CreditCard className="w-3.5 h-3.5 text-blue-400" />
+                <CreditCard className="w-3.5 h-3.5 text-[#DCC7A1]" />
                 <span>PG Admin</span>
               </Link>
             </>
@@ -133,15 +181,15 @@ export const Navbar: React.FC = () => {
           {user ? (
             <Link
               to="/dashboard"
-              className="flex items-center gap-1.5 text-[#F8F4EE] hover:text-[#E7D5B5] p-1 text-xs"
+              className="flex items-center gap-1.5 text-[#F8F4EE] hover:text-[#E7D5B5] p-1 text-xs transition-colors"
             >
               <UserIcon className="w-4 h-4 text-[#DCC7A1]" />
-              <span className="hidden md:inline font-medium">{user.first_name || 'Account'}</span>
+              <span className="hidden md:inline font-medium tracking-wide">{user.first_name || 'Account'}</span>
             </Link>
           ) : (
             <Link
               to="/login"
-              className="text-xs uppercase tracking-wider text-[#B9AD9D] hover:text-[#E7D5B5] transition-colors"
+              className="text-[11px] uppercase tracking-[0.16em] text-[#B9AD9D] hover:text-[#E7D5B5] transition-colors"
             >
               Sign In
             </Link>
@@ -154,7 +202,7 @@ export const Navbar: React.FC = () => {
           >
             <ShoppingBag className="w-5 h-5" />
             {itemCount > 0 && (
-              <span className="absolute -top-1 -right-1 bg-[#DCC7A1] text-[#11100E] text-[10px] w-4 h-4 rounded-full flex items-center justify-center font-bold">
+              <span className="absolute -top-0.5 -right-0.5 bg-[#DCC7A1] text-[#11100E] text-[10px] w-4 h-4 rounded-full flex items-center justify-center font-semibold">
                 {itemCount}
               </span>
             )}
@@ -163,92 +211,120 @@ export const Navbar: React.FC = () => {
           {/* Mobile Menu Toggle */}
           <button
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-            className="lg:hidden p-2 text-[#F8F4EE] hover:text-[#E7D5B5]"
+            className="lg:hidden p-2 text-[#F8F4EE] hover:text-[#E7D5B5] transition-colors"
             aria-label="Toggle Navigation Menu"
           >
-            {mobileMenuOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
+            {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
           </button>
         </div>
       </nav>
 
-      {/* Mobile Drawer */}
-      {mobileMenuOpen && (
-        <div className="lg:hidden bg-[#1C1916] border-b border-[#3B3027] px-6 py-6 space-y-4">
-          <Link
-            to="/"
-            onClick={() => setMobileMenuOpen(false)}
-            className="block text-sm font-medium text-[#F8F4EE]"
+      {/* Editorial Mobile Drawer */}
+      <AnimatePresence>
+        {mobileMenuOpen && (
+          <motion.div
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: 'auto', opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.35, ease: ARCHITECTURAL_EASE }}
+            className="lg:hidden overflow-hidden bg-[#1C1916] border-b border-[#3B3027]"
           >
-            Home
-          </Link>
-          <Link
-            to="/shop"
-            onClick={() => setMobileMenuOpen(false)}
-            className="block text-sm font-medium text-[#F8F4EE]"
-          >
-            Collection
-          </Link>
-          <div className="pl-4 space-y-2 border-l border-[#3B3027]">
-            {categories.map((c) => (
+            <div className="px-6 py-6 space-y-4">
               <Link
-                key={c.slug}
-                to={`/shop?category=${c.slug}`}
+                to="/"
                 onClick={() => setMobileMenuOpen(false)}
-                className="block text-xs text-[#B9AD9D] hover:text-[#E7D5B5]"
+                className="block text-xs uppercase tracking-[0.18em] font-medium text-[#F8F4EE] hover:text-[#E7D5B5]"
               >
-                {c.name}
+                Home
               </Link>
-            ))}
-          </div>
-          <Link
-            to="/about"
-            onClick={() => setMobileMenuOpen(false)}
-            className="block text-sm font-medium text-[#F8F4EE]"
-          >
-            Why Choose Us
-          </Link>
-          <Link
-            to="/craftsmanship"
-            onClick={() => setMobileMenuOpen(false)}
-            className="block text-sm font-medium text-[#F8F4EE]"
-          >
-            Craftsmanship
-          </Link>
-          <Link
-            to="/projects"
-            onClick={() => setMobileMenuOpen(false)}
-            className="block text-sm font-medium text-[#F8F4EE]"
-          >
-            Portfolio
-          </Link>
-          <Link
-            to="/contact"
-            onClick={() => setMobileMenuOpen(false)}
-            className="block text-sm font-medium text-[#F8F4EE]"
-          >
-            Contact
-          </Link>
-          <Link
-            to="/custom-quote"
-            onClick={() => setMobileMenuOpen(false)}
-            className="block text-center py-2.5 px-4 text-xs uppercase tracking-widest font-semibold border border-[#DCC7A1] text-[#DCC7A1] hover:bg-[#DCC7A1] hover:text-[#11100E] rounded-sm"
-          >
-            Get a Quote
-          </Link>
-          {user && (
-            <button
-              onClick={() => {
-                logout();
-                setMobileMenuOpen(false);
-                navigate('/');
-              }}
-              className="block w-full text-left text-xs text-red-400 font-medium pt-2 border-t border-[#3B3027]"
-            >
-              Sign Out
-            </button>
-          )}
-        </div>
-      )}
+              <Link
+                to="/shop"
+                onClick={() => setMobileMenuOpen(false)}
+                className="block text-xs uppercase tracking-[0.18em] font-medium text-[#F8F4EE] hover:text-[#E7D5B5]"
+              >
+                Collection
+              </Link>
+              <div className="pl-4 space-y-2.5 border-l border-[#6F4E37]">
+                {categories.map((c) => (
+                  <Link
+                    key={c.slug}
+                    to={`/shop?category=${c.slug}`}
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="block text-xs text-[#B9AD9D] hover:text-[#E7D5B5]"
+                  >
+                    {c.name}
+                  </Link>
+                ))}
+              </div>
+              <Link
+                to="/about"
+                onClick={() => setMobileMenuOpen(false)}
+                className="block text-xs uppercase tracking-[0.18em] font-medium text-[#F8F4EE] hover:text-[#E7D5B5]"
+              >
+                Why Choose Us
+              </Link>
+              <Link
+                to="/craftsmanship"
+                onClick={() => setMobileMenuOpen(false)}
+                className="block text-xs uppercase tracking-[0.18em] font-medium text-[#F8F4EE] hover:text-[#E7D5B5]"
+              >
+                Craftsmanship
+              </Link>
+              <Link
+                to="/projects"
+                onClick={() => setMobileMenuOpen(false)}
+                className="block text-xs uppercase tracking-[0.18em] font-medium text-[#F8F4EE] hover:text-[#E7D5B5]"
+              >
+                Portfolio
+              </Link>
+              <Link
+                to="/contact"
+                onClick={() => setMobileMenuOpen(false)}
+                className="block text-xs uppercase tracking-[0.18em] font-medium text-[#F8F4EE] hover:text-[#E7D5B5]"
+              >
+                Contact
+              </Link>
+              {isAdmin && (
+                <div className="grid grid-cols-2 gap-2 pt-2">
+                  <Link
+                    to="/admin/dashboard"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="text-center py-2 text-[11px] uppercase tracking-wider border border-[#6F4E37] text-[#DCC7A1] rounded-sm"
+                  >
+                    Admin
+                  </Link>
+                  <Link
+                    to="/admin/payments"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="text-center py-2 text-[11px] uppercase tracking-wider border border-[#3B3027] text-[#F8F4EE] rounded-sm"
+                  >
+                    PG Admin
+                  </Link>
+                </div>
+              )}
+              <Link
+                to="/custom-quote"
+                onClick={() => setMobileMenuOpen(false)}
+                className="block text-center py-3 px-4 text-xs uppercase tracking-[0.2em] font-medium border border-[#DCC7A1] text-[#DCC7A1] hover:bg-[#DCC7A1] hover:text-[#11100E] rounded-sm transition-colors"
+              >
+                Get a Quote
+              </Link>
+              {user && (
+                <button
+                  onClick={() => {
+                    logout();
+                    setMobileMenuOpen(false);
+                    navigate('/');
+                  }}
+                  className="block w-full text-left text-xs uppercase tracking-wider text-[#B9AD9D] hover:text-[#E7D5B5] font-medium pt-3 border-t border-[#3B3027]"
+                >
+                  Sign Out
+                </button>
+              )}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </header>
   );
 };

@@ -1,19 +1,28 @@
 import React, { useEffect, useState } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
 import { api } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { Order, QuoteRequest } from '../types';
+import {
+  TextureCard,
+  TextAnimate,
+  RevealSection,
+  LuxuryButton,
+  LuxuryLinkButton,
+  LuxuryTabs,
+  LuxuryInput,
+  LuxuryTextarea,
+  luxuryInputClassName,
+} from '../components/cult';
 import { Shield, Package, FileText, CreditCard, ArrowUpRight } from 'lucide-react';
 
 export const AdminDashboardPage: React.FC = () => {
   const { isAdmin, isViewer } = useAuth();
-  const navigate = useNavigate();
 
   const [analytics, setAnalytics] = useState<any>(null);
   const [adminOrders, setAdminOrders] = useState<Order[]>([]);
   const [adminQuotes, setAdminQuotes] = useState<QuoteRequest[]>([]);
   const [activeTab, setActiveTab] = useState<'quotes' | 'orders'>('quotes');
-  const [loading, setLoading] = useState(true);
+  const [, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const [prepQuote, setPrepQuote] = useState<QuoteRequest | null>(null);
@@ -90,172 +99,182 @@ export const AdminDashboardPage: React.FC = () => {
   };
 
   const formatINR = (val: string | number) =>
-    new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(Number(val));
+    new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(
+      Number(val)
+    );
 
   return (
     <div className="bg-[#11100E] text-[#F8F4EE] min-h-screen py-14">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-[#3B3027] pb-4 gap-4">
-          <div>
-            <span className="text-[11px] uppercase tracking-[0.25em] text-[#DCC7A1] font-semibold flex items-center gap-1.5">
+        <RevealSection className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-[#3B3027] pb-6 gap-4">
+          <div className="space-y-1">
+            <span className="text-[11px] uppercase tracking-[0.25em] text-[#DCC7A1] font-medium flex items-center gap-1.5">
               <Shield className="w-3.5 h-3.5" />
               <span>Administrative Operations</span>
             </span>
-            <h1 className="font-serif text-3xl text-[#F8F4EE] mt-1">JyotiMirrors Command</h1>
+            <TextAnimate as="h1" text="JyotiMirrors Command" className="text-3xl sm:text-4xl" />
           </div>
           <div>
-            <Link
-              to="/admin/payments"
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded text-xs font-semibold uppercase tracking-wider bg-[#1C1916] text-[#DCC7A1] border border-[#6F4E37] hover:bg-[#6F4E37] hover:text-[#F8F4EE] transition-all shadow-md"
-            >
+            <LuxuryLinkButton to="/admin/payments" variant="walnut" size="sm">
               <CreditCard className="w-4 h-4 text-[#DCC7A1]" />
               <span>Payment Gateway Admin (YouPI-PG)</span>
-              <ArrowUpRight className="w-3.5 h-3.5 opacity-70" />
-            </Link>
+              <ArrowUpRight className="w-3.5 h-3.5" />
+            </LuxuryLinkButton>
           </div>
-        </div>
+        </RevealSection>
 
         {loadError && (
-          <div className="p-4 bg-red-950/40 border border-red-800 text-red-200 text-xs rounded-sm">
+          <div className="p-4 bg-[#6F4E37]/25 border border-[#6F4E37] text-[#F8F4EE] text-xs rounded-sm">
             {loadError}
           </div>
         )}
 
         {isViewer && (
-          <div className="p-4 bg-amber-950/40 border border-amber-700/60 text-amber-200 text-sm rounded-sm flex items-center gap-3">
-            <Shield className="w-5 h-5 text-amber-400 shrink-0" />
-            <div>
-              <span className="font-semibold">Read-Only Access Mode (VIEWER Role):</span> You can view quotations, orders, and payment analytics, but modifications and status updates are disabled.
+          <TextureCard className="p-4 border-[#6F4E37] text-xs flex items-center gap-3">
+            <Shield className="w-5 h-5 text-[#DCC7A1] shrink-0" />
+            <div className="text-[#B9AD9D]">
+              <span className="font-medium text-[#F8F4EE]">Read-Only Access Mode (VIEWER Role):</span> You can view quotations, orders, and payment analytics, but modifications and status updates are disabled.
             </div>
-          </div>
+          </TextureCard>
         )}
 
         {analytics && (
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="bg-[#1C1916] border border-[#3B3027] p-6 rounded-sm space-y-1">
-              <span className="text-xs uppercase tracking-wider text-[#B9AD9D]">Verified Revenue</span>
-              <div className="text-2xl font-serif font-bold text-[#F8F4EE]">{formatINR(analytics.total_revenue)}</div>
-              <span className="text-[10px] text-[#B9AD9D]/60">Captured payments exclusively</span>
-            </div>
-            <div className="bg-[#1C1916] border border-[#3B3027] p-6 rounded-sm space-y-1">
-              <span className="text-xs uppercase tracking-wider text-[#B9AD9D]">Active Inquiries</span>
-              <div className="text-2xl font-serif font-bold text-[#DCC7A1]">{analytics.pending_quotations}</div>
-              <span className="text-[10px] text-[#B9AD9D]/60">Awaiting engineering estimation</span>
-            </div>
-            <div className="bg-[#1C1916] border border-[#3B3027] p-6 rounded-sm space-y-1">
-              <span className="text-xs uppercase tracking-wider text-[#B9AD9D]">Total Orders</span>
-              <div className="text-2xl font-serif font-bold text-[#F8F4EE]">{analytics.total_orders}</div>
-              <span className="text-[10px] text-[#B9AD9D]/60">{analytics.pending_orders} pending dispatch</span>
-            </div>
-            <div className="bg-[#1C1916] border border-[#3B3027] p-6 rounded-sm space-y-1">
-              <span className="text-xs uppercase tracking-wider text-[#B9AD9D]">Registered Clients</span>
-              <div className="text-2xl font-serif font-bold text-[#F8F4EE]">{analytics.total_customers}</div>
-              <span className="text-[10px] text-[#B9AD9D]/60">Architects & Homeowners</span>
-            </div>
+            <TextureCard className="p-6 space-y-1.5">
+              <span className="text-[11px] uppercase tracking-[0.18em] text-[#B9AD9D]">Verified Revenue</span>
+              <div className="text-2xl sm:text-3xl font-serif text-[#F8F4EE]">
+                {formatINR(analytics.total_revenue)}
+              </div>
+              <span className="text-[10px] text-[#B9AD9D]/80 block">Captured payments exclusively</span>
+            </TextureCard>
+            <TextureCard className="p-6 space-y-1.5">
+              <span className="text-[11px] uppercase tracking-[0.18em] text-[#B9AD9D]">Active Inquiries</span>
+              <div className="text-2xl sm:text-3xl font-serif text-[#DCC7A1]">
+                {analytics.pending_quotations}
+              </div>
+              <span className="text-[10px] text-[#B9AD9D]/80 block">Awaiting engineering estimation</span>
+            </TextureCard>
+            <TextureCard className="p-6 space-y-1.5">
+              <span className="text-[11px] uppercase tracking-[0.18em] text-[#B9AD9D]">Total Orders</span>
+              <div className="text-2xl sm:text-3xl font-serif text-[#F8F4EE]">
+                {analytics.total_orders}
+              </div>
+              <span className="text-[10px] text-[#B9AD9D]/80 block">
+                {analytics.pending_orders} pending dispatch
+              </span>
+            </TextureCard>
+            <TextureCard className="p-6 space-y-1.5">
+              <span className="text-[11px] uppercase tracking-[0.18em] text-[#B9AD9D]">Registered Clients</span>
+              <div className="text-2xl sm:text-3xl font-serif text-[#F8F4EE]">
+                {analytics.total_customers}
+              </div>
+              <span className="text-[10px] text-[#B9AD9D]/80 block">Architects &amp; Homeowners</span>
+            </TextureCard>
           </div>
         )}
 
         {/* Tabs */}
-        <div className="flex border-b border-[#3B3027] gap-8 text-sm font-semibold">
-          <button
-            onClick={() => setActiveTab('quotes')}
-            className={`pb-3 flex items-center gap-2 ${
-              activeTab === 'quotes' ? 'border-b-2 border-[#DCC7A1] text-[#DCC7A1]' : 'text-[#B9AD9D]'
-            }`}
-          >
-            <FileText className="w-4 h-4" />
-            <span>Manage Custom Quotations ({adminQuotes.length})</span>
-          </button>
-          <button
-            onClick={() => setActiveTab('orders')}
-            className={`pb-3 flex items-center gap-2 ${
-              activeTab === 'orders' ? 'border-b-2 border-[#DCC7A1] text-[#DCC7A1]' : 'text-[#B9AD9D]'
-            }`}
-          >
-            <Package className="w-4 h-4" />
-            <span>Orders Lifecycle ({adminOrders.length})</span>
-          </button>
-        </div>
+        <LuxuryTabs
+          layoutId="admin-command-tabs"
+          activeId={activeTab}
+          onChange={(id) => setActiveTab(id as 'quotes' | 'orders')}
+          items={[
+            {
+              id: 'quotes',
+              label: 'Manage Custom Quotations',
+              count: adminQuotes.length,
+              icon: <FileText className="w-4 h-4" />,
+            },
+            {
+              id: 'orders',
+              label: 'Orders Lifecycle',
+              count: adminOrders.length,
+              icon: <Package className="w-4 h-4" />,
+            },
+          ]}
+        />
 
         {/* Tab 1: Quotes */}
         {activeTab === 'quotes' && (
-          <div className="bg-[#1C1916] border border-[#3B3027] rounded-sm overflow-x-auto">
+          <TextureCard className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="bg-[#11100E] text-[#DCC7A1] uppercase tracking-wider border-b border-[#3B3027]">
+              <thead className="bg-[#11100E] text-[#DCC7A1] uppercase tracking-[0.18em] border-b border-[#3B3027]">
                 <tr>
-                  <th className="py-3 px-4">Ref #</th>
-                  <th className="py-3 px-4">Client</th>
-                  <th className="py-3 px-4">Category</th>
-                  <th className="py-3 px-4">Dimensions</th>
-                  <th className="py-3 px-4">Status</th>
-                  <th className="py-3 px-4 text-right">Action</th>
+                  <th className="py-3.5 px-4 font-medium">Ref #</th>
+                  <th className="py-3.5 px-4 font-medium">Client</th>
+                  <th className="py-3.5 px-4 font-medium">Category</th>
+                  <th className="py-3.5 px-4 font-medium">Dimensions</th>
+                  <th className="py-3.5 px-4 font-medium">Status</th>
+                  <th className="py-3.5 px-4 font-medium text-right">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#3B3027]">
                 {adminQuotes.map((q) => (
-                  <tr key={q.id} className="hover:bg-[#11100E]/50">
-                    <td className="py-3 px-4 font-mono font-semibold text-[#DCC7A1]">{q.quote_number}</td>
-                    <td className="py-3 px-4">
-                      <p className="font-semibold text-[#F8F4EE]">{q.customer_name}</p>
+                  <tr key={q.id} className="hover:bg-[#11100E]/50 transition-colors">
+                    <td className="py-3.5 px-4 font-mono font-medium text-[#DCC7A1]">{q.quote_number}</td>
+                    <td className="py-3.5 px-4">
+                      <p className="font-medium text-[#F8F4EE]">{q.customer_name}</p>
                       <p className="text-[#B9AD9D] text-[11px]">{q.customer_email}</p>
                     </td>
-                    <td className="py-3 px-4 text-[#B9AD9D]">{q.category?.name}</td>
-                    <td className="py-3 px-4 text-[#F8F4EE]">{q.dimensions_text}</td>
-                    <td className="py-3 px-4">
-                      <span className="px-2 py-0.5 rounded text-[10px] font-semibold uppercase bg-[#11100E] text-[#DCC7A1] border border-[#6F4E37]">
+                    <td className="py-3.5 px-4 text-[#B9AD9D]">{q.category?.name}</td>
+                    <td className="py-3.5 px-4 text-[#F8F4EE]">{q.dimensions_text}</td>
+                    <td className="py-3.5 px-4">
+                      <span className="px-2.5 py-0.5 rounded-sm text-[10px] font-medium uppercase tracking-wider bg-[#11100E] text-[#DCC7A1] border border-[#6F4E37]">
                         {q.status}
                       </span>
                     </td>
-                    <td className="py-3 px-4 text-right">
-                      <button
+                    <td className="py-3.5 px-4 text-right">
+                      <LuxuryButton
+                        variant={isViewer ? 'subtle' : 'primary'}
+                        size="sm"
                         onClick={() => setPrepQuote(q)}
                         disabled={isViewer}
-                        className={`px-3 py-1 text-[10px] uppercase tracking-wider font-semibold rounded ${
-                          isViewer ? 'bg-[#2A241F] text-[#8C8275] cursor-not-allowed' : 'bg-[#DCC7A1] text-[#11100E] hover:bg-[#E7D5B5]'
-                        }`}
+                        className="px-3 py-1.5 text-[10px]"
                       >
                         Prepare Quote
-                      </button>
+                      </LuxuryButton>
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
-          </div>
+          </TextureCard>
         )}
 
         {/* Tab 2: Orders */}
         {activeTab === 'orders' && (
-          <div className="bg-[#1C1916] border border-[#3B3027] rounded-sm overflow-x-auto">
+          <TextureCard className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="bg-[#11100E] text-[#DCC7A1] uppercase tracking-wider border-b border-[#3B3027]">
+              <thead className="bg-[#11100E] text-[#DCC7A1] uppercase tracking-[0.18em] border-b border-[#3B3027]">
                 <tr>
-                  <th className="py-3 px-4">Order #</th>
-                  <th className="py-3 px-4">Date</th>
-                  <th className="py-3 px-4">Total Amount</th>
-                  <th className="py-3 px-4">Payment</th>
-                  <th className="py-3 px-4">Lifecycle State</th>
-                  <th className="py-3 px-4 text-right">Update Status</th>
+                  <th className="py-3.5 px-4 font-medium">Order #</th>
+                  <th className="py-3.5 px-4 font-medium">Date</th>
+                  <th className="py-3.5 px-4 font-medium">Total Amount</th>
+                  <th className="py-3.5 px-4 font-medium">Payment</th>
+                  <th className="py-3.5 px-4 font-medium">Lifecycle State</th>
+                  <th className="py-3.5 px-4 font-medium text-right">Update Status</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#3B3027]">
                 {adminOrders.map((ord) => (
-                  <tr key={ord.id} className="hover:bg-[#11100E]/50">
-                    <td className="py-3 px-4 font-mono font-semibold text-[#DCC7A1]">{ord.order_number}</td>
-                    <td className="py-3 px-4 text-[#B9AD9D]">{new Date(ord.created_at).toLocaleDateString()}</td>
-                    <td className="py-3 px-4 font-semibold text-[#F8F4EE]">{formatINR(ord.total_amount)}</td>
-                    <td className="py-3 px-4 text-[#B9AD9D]">{ord.payment_status}</td>
-                    <td className="py-3 px-4">
-                      <span className="px-2 py-0.5 rounded text-[10px] font-semibold uppercase bg-[#11100E] text-[#DCC7A1] border border-[#3B3027]">
+                  <tr key={ord.id} className="hover:bg-[#11100E]/50 transition-colors">
+                    <td className="py-3.5 px-4 font-mono font-medium text-[#DCC7A1]">{ord.order_number}</td>
+                    <td className="py-3.5 px-4 text-[#B9AD9D]">
+                      {new Date(ord.created_at).toLocaleDateString()}
+                    </td>
+                    <td className="py-3.5 px-4 font-medium text-[#F8F4EE]">{formatINR(ord.total_amount)}</td>
+                    <td className="py-3.5 px-4 text-[#B9AD9D]">{ord.payment_status}</td>
+                    <td className="py-3.5 px-4">
+                      <span className="px-2.5 py-0.5 rounded-sm text-[10px] font-medium uppercase tracking-wider bg-[#11100E] text-[#DCC7A1] border border-[#3B3027]">
                         {ord.status}
                       </span>
                     </td>
-                    <td className="py-3 px-4 text-right">
+                    <td className="py-3.5 px-4 text-right">
                       <select
                         value={ord.status}
                         onChange={(e) => handleUpdateOrderStatus(ord.id, e.target.value)}
                         disabled={isViewer}
-                        className={`text-[11px] border border-[#3B3027] bg-[#11100E] text-[#F8F4EE] rounded p-1 focus:outline-none ${
+                        className={`${luxuryInputClassName} w-auto py-1.5 px-2.5 text-[11px] ${
                           isViewer ? 'opacity-50 cursor-not-allowed' : ''
                         }`}
                       >
@@ -273,82 +292,75 @@ export const AdminDashboardPage: React.FC = () => {
                 ))}
               </tbody>
             </table>
-          </div>
+          </TextureCard>
         )}
 
         {/* Modal */}
         {prepQuote && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
-            <div className="bg-[#1C1916] border border-[#3B3027] w-full max-w-xl p-6 rounded-sm shadow-2xl space-y-4">
-              <h3 className="font-serif text-xl text-[#F8F4EE]">
-                Prepare Quotation for {prepQuote.quote_number}
-              </h3>
-              <p className="text-xs text-[#B9AD9D]">
-                Client: {prepQuote.customer_name} • Category: {prepQuote.category?.name}
-              </p>
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#11100E]/85 backdrop-blur-sm">
+            <TextureCard className="w-full max-w-xl p-6 sm:p-8 space-y-4">
+              <div className="border-b border-[#3B3027] pb-3">
+                <h3 className="font-serif text-2xl text-[#F8F4EE]">
+                  Prepare Quotation for {prepQuote.quote_number}
+                </h3>
+                <p className="text-xs text-[#B9AD9D] mt-1">
+                  Client: {prepQuote.customer_name} • Category: {prepQuote.category?.name}
+                </p>
+              </div>
 
               <form onSubmit={handlePrepareQuoteSubmit} className="space-y-4 pt-2">
-                <div className="space-y-2">
-                  <label className="text-xs font-semibold uppercase text-[#F8F4EE] block">Line Item Description</label>
-                  <input
-                    type="text"
+                <LuxuryInput
+                  label="Line Item Description"
+                  type="text"
+                  required
+                  value={quoteLineItems[0].description}
+                  onChange={(e) =>
+                    setQuoteLineItems([{ ...quoteLineItems[0], description: e.target.value }])
+                  }
+                />
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <LuxuryInput
+                    label="Fabrication Price (₹)"
+                    type="number"
                     required
-                    value={quoteLineItems[0].description}
-                    onChange={(e) => setQuoteLineItems([{ ...quoteLineItems[0], description: e.target.value }])}
-                    className="w-full text-xs bg-[#11100E] text-[#F8F4EE] border border-[#3B3027] p-2.5 rounded"
+                    value={quoteLineItems[0].unit_price}
+                    onChange={(e) =>
+                      setQuoteLineItems([
+                        { ...quoteLineItems[0], unit_price: Number(e.target.value) },
+                      ])
+                    }
+                  />
+                  <LuxuryInput
+                    label="Shipping & Crating (₹)"
+                    type="number"
+                    value={shippingEst}
+                    onChange={(e) => setShippingEst(Number(e.target.value))}
                   />
                 </div>
 
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label className="text-xs font-semibold uppercase text-[#F8F4EE] block">Fabrication Price (₹)</label>
-                    <input
-                      type="number"
-                      required
-                      value={quoteLineItems[0].unit_price}
-                      onChange={(e) => setQuoteLineItems([{ ...quoteLineItems[0], unit_price: Number(e.target.value) }])}
-                      className="w-full text-xs bg-[#11100E] text-[#F8F4EE] border border-[#3B3027] p-2.5 rounded"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-xs font-semibold uppercase text-[#F8F4EE] block">Shipping & Crating (₹)</label>
-                    <input
-                      type="number"
-                      value={shippingEst}
-                      onChange={(e) => setShippingEst(Number(e.target.value))}
-                      className="w-full text-xs bg-[#11100E] text-[#F8F4EE] border border-[#3B3027] p-2.5 rounded"
-                    />
-                  </div>
-                </div>
+                <LuxuryTextarea
+                  label="Engineering Notes"
+                  rows={2}
+                  value={adminNotes}
+                  onChange={(e) => setAdminNotes(e.target.value)}
+                />
 
-                <div>
-                  <label className="text-xs font-semibold uppercase text-[#F8F4EE] block">Engineering Notes</label>
-                  <textarea
-                    rows={2}
-                    value={adminNotes}
-                    onChange={(e) => setAdminNotes(e.target.value)}
-                    className="w-full text-xs bg-[#11100E] text-[#F8F4EE] border border-[#3B3027] p-2.5 rounded"
-                  />
-                </div>
-
-                <div className="flex justify-end gap-3 pt-3 border-t border-[#3B3027]">
-                  <button
+                <div className="flex justify-end gap-3 pt-4 border-t border-[#3B3027]">
+                  <LuxuryButton
                     type="button"
+                    variant="subtle"
+                    size="sm"
                     onClick={() => setPrepQuote(null)}
-                    className="px-4 py-2 text-xs uppercase font-semibold text-[#B9AD9D] hover:text-[#F8F4EE]"
                   >
                     Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={isViewer}
-                    className="px-6 py-2 bg-[#DCC7A1] text-[#11100E] text-xs uppercase tracking-wider font-semibold hover:bg-[#E7D5B5] rounded disabled:opacity-50 disabled:cursor-not-allowed"
-                  >
+                  </LuxuryButton>
+                  <LuxuryButton type="submit" variant="primary" size="sm" disabled={isViewer}>
                     Dispatch Formal Quotation
-                  </button>
+                  </LuxuryButton>
                 </div>
               </form>
-            </div>
+            </TextureCard>
           </div>
         )}
       </div>

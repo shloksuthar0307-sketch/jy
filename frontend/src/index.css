@@ -3,15 +3,33 @@
 @tailwind utilities;
 
 @layer base {
+  html {
+    background-color: #11100E;
+    color: #F8F4EE;
+    scroll-behavior: smooth;
+  }
+
   body {
     background-color: #11100E;
     color: #F8F4EE;
     font-family: 'Inter', 'Manrope', system-ui, sans-serif;
+    overflow-x: hidden;
   }
-  
+
   h1, h2, h3, h4, .font-serif {
-    font-family: 'Playfair Display', 'Cormorant Garamond', Georgia, serif;
+    font-family: 'Cormorant Garamond', 'Playfair Display', Georgia, serif;
+    letter-spacing: -0.01em;
   }
+
+  ::selection {
+    background-color: #DCC7A1;
+    color: #11100E;
+  }
+}
+
+/* Architectural Matte Grain Texture */
+.bg-architectural-grain {
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)' opacity='0.035'/%3E%3C/svg%3E");
 }
 
 /* Luxury Dark Scrollbar */
@@ -20,12 +38,27 @@
   height: 6px;
 }
 ::-webkit-scrollbar-track {
-  background: #11100E;
+  background: #1C1916;
 }
 ::-webkit-scrollbar-thumb {
   background: #3B3027;
   border-radius: 3px;
 }
 ::-webkit-scrollbar-thumb:hover {
+  background: #6F4E37;
+}
+
+.custom-scrollbar::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+.custom-scrollbar::-webkit-scrollbar-track {
+  background: #1C1916;
+}
+.custom-scrollbar::-webkit-scrollbar-thumb {
+  background: #3B3027;
+  border-radius: 3px;
+}
+.custom-scrollbar::-webkit-scrollbar-thumb:hover {
   background: #6F4E37;
 }

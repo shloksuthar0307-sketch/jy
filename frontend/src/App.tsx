@@ -44,7 +44,7 @@ const AppContent: React.FC = () => {
   const isPaymentAdmin = location.pathname.startsWith('/admin/payments');
 
   return (
-    <div className={`min-h-screen flex flex-col ${isPaymentAdmin ? 'bg-[#0B0F17]' : 'bg-[#FBFBF9] text-[#121212] selection:bg-[#C5A880] selection:text-white'}`}>
+    <div className="min-h-screen flex flex-col bg-[#11100E] text-[#F8F4EE] selection:bg-[#DCC7A1] selection:text-[#11100E]">
       {!isPaymentAdmin && <Navbar />}
       <main className="flex-grow">
         <Routes>
