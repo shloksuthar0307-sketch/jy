@@ -1,6 +1,8 @@
 import os
 import re
 import uuid
+import socket
+import struct
 import secrets
 import logging
 from decimal import Decimal
@@ -45,6 +47,48 @@ EXTENSION_MIME_MAP = {
     'stp': 'model/step',
 }
 
+def clamav_scan_file(uploaded_file):
+    """
+    Scans an uploaded file stream using ClamAV clamd INSTREAM protocol over TCP.
+    Raises ValidationError if malware is detected or clamd returns an error/is unreachable.
+    """
+    host = getattr(settings, 'CLAMAV_HOST', 'clamav')
+    port = int(getattr(settings, 'CLAMAV_PORT', 3310))
+    timeout = int(getattr(settings, 'CLAMAV_TIMEOUT', 10))
+
+    uploaded_file.seek(0)
+    try:
+        with socket.create_connection((host, port), timeout=timeout) as sock:
+            sock.settimeout(timeout)
+            sock.sendall(b"zINSTREAM\0")
+            while True:
+                chunk = uploaded_file.read(8192)
+                if not chunk:
+                    break
+                sock.sendall(struct.pack("!I", len(chunk)) + chunk)
+            sock.sendall(struct.pack("!I", 0))
+
+            chunks = []
+            while True:
+                data = sock.recv(4096)
+                if not data:
+                    break
+                chunks.append(data)
+                if b'\0' in data or b'\n' in data:
+                    break
+    finally:
+        uploaded_file.seek(0)
+
+    response = b''.join(chunks).decode('utf-8', errors='replace').strip('\x00\r\n ')
+    if not response:
+        raise RuntimeError("Empty response from ClamAV daemon.")
+    if 'FOUND' in response:
+        logger.warning("ClamAV detected malware in uploaded file '%s': %s", getattr(uploaded_file, 'name', 'unknown'), response)
+        raise ValidationError("Uploaded file failed antivirus inspection and was rejected.")
+    if not response.endswith('OK'):
+        raise RuntimeError(f"Unexpected ClamAV response: {response}")
+
+
 def scan_file_for_viruses(uploaded_file):
     """
     If QUOTE_AV_SCAN is enabled in settings, scan file with ClamAV or configured scanner.
@@ -54,6 +98,9 @@ def scan_file_for_viruses(uploaded_file):
     if not getattr(settings, 'QUOTE_AV_SCAN', False):
         return
     scanner_fn = getattr(settings, 'AV_SCANNER_FUNCTION', None)
+    if isinstance(scanner_fn, str):
+        from django.utils.module_loading import import_string
+        scanner_fn = import_string(scanner_fn)
     if callable(scanner_fn):
         try:
             scanner_fn(uploaded_file)
@@ -213,6 +260,7 @@ class QuoteSubmitView(APIView):
                     # Save files under random UUID names
                     for orig_file, ext, clean_name in validated_files:
                         rand_filename = f"{uuid.uuid4()}.{ext}"
+                        orig_file.seek(0)
                         file_content = orig_file.read()
                         attachment = QuoteAttachment(
                             quote_request=quote_request,
@@ -288,6 +336,20 @@ class CustomerQuoteRespondView(APIView):
 
             if quotation.valid_until and quotation.valid_until < timezone.now().date():
                 return Response({'error': 'This quotation has expired and can no longer be accepted.'}, status=status.HTTP_400_BAD_REQUEST)
+
+            # Enforce same pending-order cap and email verification gates as CheckoutInitiateView
+            pending_orders_count = Order.objects.filter(user=request.user, status='Pending').count()
+            if pending_orders_count >= 3:
+                return Response(
+                    {'error': 'Maximum open pending orders limit reached (max 3). Please complete or cancel existing pending orders before placing a new one.'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
+            if getattr(settings, 'REQUIRE_EMAIL_VERIFICATION', False) and not request.user.is_verified:
+                return Response(
+                    {'error': 'Please verify your email address before placing an order.'},
+                    status=status.HTTP_403_FORBIDDEN
+                )
 
             year = timezone.now().year
             order = None

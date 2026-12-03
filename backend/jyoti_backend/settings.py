@@ -396,6 +396,7 @@ if not DEBUG:
             raise ImproperlyConfigured(f"CSRF_TRUSTED_ORIGINS must not contain localhost or 127.0.0.1 in production: {origin}")
 
     SECURE_SSL_REDIRECT = os.getenv('SECURE_SSL_REDIRECT', 'True').lower() == 'true'
+    SECURE_REDIRECT_EXEMPT = [r'^api/v1/health/$']
     SECURE_HSTS_SECONDS = 31536000
     SECURE_HSTS_INCLUDE_SUBDOMAINS = True
     SECURE_HSTS_PRELOAD = True
@@ -432,4 +433,8 @@ CLIENT_SUPPORT_PHONE = os.getenv('CLIENT_SUPPORT_PHONE', '')
 CLIENT_ADDRESS = os.getenv('CLIENT_ADDRESS', 'Ahmedabad, Gujarat, India')
 
 # Antivirus scan toggle for quote attachments (defaults to True in production)
+CLAMAV_HOST = os.getenv('CLAMAV_HOST', 'clamav')
+CLAMAV_PORT = int(os.getenv('CLAMAV_PORT', '3310'))
+CLAMAV_TIMEOUT = int(os.getenv('CLAMAV_TIMEOUT', '10'))
 QUOTE_AV_SCAN = os.getenv('QUOTE_AV_SCAN', str(not DEBUG)).lower() in ('true', '1', 'yes')
+AV_SCANNER_FUNCTION = 'apps.quotations.views.clamav_scan_file' if QUOTE_AV_SCAN else None

@@ -59,10 +59,37 @@ services:
     networks:
       - backend_net
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8000/api/v1/products/"]
+      test: ["CMD-SHELL", "curl -fsS -H \"Host: ${API_DOMAIN:-api.jyotiengineering.com}\" http://localhost:8000/api/v1/health/ || exit 1"]
       interval: 15s
       timeout: 5s
       retries: 3
+
+  clamav:
+    image: clamav/clamav:1.4
+    container_name: jyoti_clamav
+    restart: unless-stopped
+    volumes:
+      - clamav_data:/var/lib/clamav
+    networks:
+      - backend_net
+    healthcheck:
+      test: ["CMD", "clamdcheck"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 90s
+
+  frontend:
+    image: node:22-alpine
+    container_name: jyoti_frontend
+    working_dir: /app
+    command: sh -c "npm ci --no-audit --no-fund && npm run build && cp -r dist/. /var/www/frontend/"
+    environment:
+      VITE_API_URL: https://${API_DOMAIN:-api.jyotiengineering.com}/api/v1
+    volumes:
+      - ../frontend:/app
+      - frontend_node_modules:/app/node_modules
+      - frontend_volume:/var/www/frontend
 
   caddy:
     image: caddy:2.9.1-alpine
@@ -75,16 +102,23 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - static_volume:/var/www/static:ro
       - media_volume:/var/www/media:ro
+      - frontend_volume:/var/www/frontend:ro
       - caddy_data:/data
       - caddy_config:/config
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
+      frontend:
+        condition: service_completed_successfully
     networks:
       - backend_net
 
 volumes:
   postgres_data:
   redis_data:
+  clamav_data:
+  frontend_volume:
+  frontend_node_modules:
   static_volume:
   media_volume:
   caddy_data:

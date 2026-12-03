@@ -91,11 +91,11 @@ class Order(models.Model):
     ALLOWED_TRANSITIONS = {
         'Pending': {'Confirmed', 'Cancelled'},
         'Confirmed': {'Processing', 'Cancelled', 'Refunded'},
-        'Processing': {'Ready for Dispatch'},
-        'Ready for Dispatch': {'Shipped'},
-        'Shipped': {'Out for Delivery'},
-        'Out for Delivery': {'Delivered'},
-        'Delivered': {'Returned'},
+        'Processing': {'Ready for Dispatch', 'Refunded'},
+        'Ready for Dispatch': {'Shipped', 'Refunded'},
+        'Shipped': {'Out for Delivery', 'Refunded'},
+        'Out for Delivery': {'Delivered', 'Refunded'},
+        'Delivered': {'Returned', 'Refunded'},
         'Returned': {'Refunded'},
         'Cancelled': set(),
         'Refunded': set(),
@@ -113,15 +113,19 @@ class Order(models.Model):
         self.status = new_status
 
     def restore_stock(self):
+        from django.db.models import F
+        from apps.products.models import Product, ProductVariant
         for item in self.items.select_related('product').all():
             if item.product and item.product.track_inventory:
                 variant = item.product.variants.filter(sku=item.sku_snapshot).first()
                 if variant:
-                    variant.stock_quantity += item.quantity
-                    variant.save(update_fields=['stock_quantity'])
+                    ProductVariant.objects.filter(id=variant.id).update(
+                        stock_quantity=F('stock_quantity') + item.quantity
+                    )
                 else:
-                    item.product.stock_quantity += item.quantity
-                    item.product.save(update_fields=['stock_quantity'])
+                    Product.objects.filter(id=item.product_id).update(
+                        stock_quantity=F('stock_quantity') + item.quantity
+                    )
 
     class Meta:
         ordering = ['-created_at']

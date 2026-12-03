@@ -42,7 +42,7 @@ class IsAdminViewerOrHigher(permissions.BasePermission):
         if request.user.is_superuser:
             return True
         role = getattr(request.user, 'role', '')
-        return role in RoleHierarchy.ALL_ADMIN_ROLES or request.user.is_staff
+        return role in RoleHierarchy.ALL_ADMIN_ROLES
 
 
 class IsPaymentAdminOrHigher(permissions.BasePermission):

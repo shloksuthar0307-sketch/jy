@@ -13,10 +13,16 @@ interface LuxuryInputProps extends React.InputHTMLAttributes<HTMLInputElement> {
 }
 
 export const LuxuryInput = React.forwardRef<HTMLInputElement, LuxuryInputProps>(
-  ({ label, icon, className, ...props }, ref) => {
+  ({ label, icon, className, id, ...props }, ref) => {
+    const generatedId = React.useId();
+    const inputId = id || generatedId;
     return (
       <div>
-        {label && <label className={luxuryLabelClassName}>{label}</label>}
+        {label && (
+          <label htmlFor={inputId} className={luxuryLabelClassName}>
+            {label}
+          </label>
+        )}
         <div className="relative">
           {icon && (
             <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#B9AD9D] pointer-events-none">
@@ -25,6 +31,7 @@ export const LuxuryInput = React.forwardRef<HTMLInputElement, LuxuryInputProps>(
           )}
           <input
             ref={ref}
+            id={inputId}
             className={cn(luxuryInputClassName, icon && 'pl-10', className)}
             {...props}
           />
@@ -40,11 +47,17 @@ interface LuxuryTextareaProps extends React.TextareaHTMLAttributes<HTMLTextAreaE
 }
 
 export const LuxuryTextarea = React.forwardRef<HTMLTextAreaElement, LuxuryTextareaProps>(
-  ({ label, className, ...props }, ref) => {
+  ({ label, className, id, ...props }, ref) => {
+    const generatedId = React.useId();
+    const textareaId = id || generatedId;
     return (
       <div>
-        {label && <label className={luxuryLabelClassName}>{label}</label>}
-        <textarea ref={ref} className={cn(luxuryInputClassName, className)} {...props} />
+        {label && (
+          <label htmlFor={textareaId} className={luxuryLabelClassName}>
+            {label}
+          </label>
+        )}
+        <textarea ref={ref} id={textareaId} className={cn(luxuryInputClassName, className)} {...props} />
       </div>
     );
   }
@@ -56,11 +69,17 @@ interface LuxurySelectProps extends React.SelectHTMLAttributes<HTMLSelectElement
 }
 
 export const LuxurySelect = React.forwardRef<HTMLSelectElement, LuxurySelectProps>(
-  ({ label, className, children, ...props }, ref) => {
+  ({ label, className, children, id, ...props }, ref) => {
+    const generatedId = React.useId();
+    const selectId = id || generatedId;
     return (
       <div>
-        {label && <label className={luxuryLabelClassName}>{label}</label>}
-        <select ref={ref} className={cn(luxuryInputClassName, 'cursor-pointer', className)} {...props}>
+        {label && (
+          <label htmlFor={selectId} className={luxuryLabelClassName}>
+            {label}
+          </label>
+        )}
+        <select ref={ref} id={selectId} className={cn(luxuryInputClassName, 'cursor-pointer', className)} {...props}>
           {children}
         </select>
       </div>

@@ -48,7 +48,8 @@ from datetime import timedelta
 def generate_tokens_for_user(user):
     from apps.payments.permissions import RoleHierarchy
     refresh = RefreshToken.for_user(user)
-    if getattr(user, 'role', '') in RoleHierarchy.ALL_ADMIN_ROLES:
+    is_admin = getattr(user, 'is_superuser', False) or (getattr(user, 'role', '') in RoleHierarchy.ALL_ADMIN_ROLES)
+    if is_admin:
         refresh.set_exp(lifetime=timedelta(hours=8))
     else:
         refresh.set_exp(lifetime=timedelta(days=7))
@@ -61,7 +62,9 @@ def generate_tokens_for_user(user):
 def set_refresh_cookie(response, refresh_token, user=None):
     from apps.payments.permissions import RoleHierarchy
     cookie_domain = getattr(settings, 'SESSION_COOKIE_DOMAIN', None)
-    is_admin = user and getattr(user, 'role', '') in RoleHierarchy.ALL_ADMIN_ROLES
+    is_admin = bool(
+        user and (getattr(user, 'is_superuser', False) or (getattr(user, 'role', '') in RoleHierarchy.ALL_ADMIN_ROLES))
+    )
     max_age = 8 * 3600 if is_admin else 7 * 24 * 3600
     response.set_cookie(
         key='refresh_token',
@@ -177,21 +180,16 @@ class LoginView(APIView):
             logger.warning("Failed login attempt #%d for email_ref %s from IP %s", attempts, masked_email, ip)
             return Response({'error': 'Invalid email or password.'}, status=status.HTTP_401_UNAUTHORIZED)
 
-        clear_failed_attempts(email, ip)
-
         # Admin TOTP / MFA verification
         from apps.payments.permissions import RoleHierarchy
         user_role = getattr(user, 'role', None)
-        if isinstance(user, User) and user_role in RoleHierarchy.ALL_ADMIN_ROLES:
+        is_admin_or_superuser = getattr(user, 'is_superuser', False) or (user_role in RoleHierarchy.ALL_ADMIN_ROLES)
+        if isinstance(user, User) and is_admin_or_superuser:
             otp_token = request.data.get('otp_token') or request.data.get('totp')
-            from django_otp import match_token, devices_for_user
-            device = match_token(user, str(otp_token) if otp_token else None)
-            if not device and otp_token:
-                # also check devices directly
-                for dev in devices_for_user(user, for_verify=True):
-                    if dev.verify_token(str(otp_token)):
-                        device = dev
-                        break
+            device = None
+            if otp_token:
+                from django_otp import match_token
+                device = match_token(user, str(otp_token))
             if not device:
                 from django_otp.plugins.otp_totp.models import TOTPDevice
                 from django_otp.plugins.otp_static.models import StaticDevice
@@ -201,6 +199,9 @@ class LoginView(APIView):
                 )
                 mfa_mandatory = (not settings.DEBUG) or getattr(settings, 'REQUIRE_ADMIN_MFA', False)
                 if not has_devices and mfa_mandatory:
+                    if otp_token:
+                        attempts = record_failed_attempt(email, ip)
+                        logger.warning("Failed MFA attempt #%d (unenrolled) for email_ref %s from IP %s", attempts, masked_email, ip)
                     return Response({
                         'mfa_enroll_required': True,
                         'error': 'MFA enrollment is required for administrator accounts. Please enroll an MFA device before logging in.'
@@ -212,10 +213,13 @@ class LoginView(APIView):
                             'mfa_required': True,
                             'error': 'Two-factor authentication code (TOTP or recovery code) is required for administrator accounts.'
                         }, status=status.HTTP_403_FORBIDDEN)
+                    attempts = record_failed_attempt(email, ip)
+                    logger.warning("Failed MFA attempt #%d for email_ref %s from IP %s", attempts, masked_email, ip)
                     return Response({
                         'error': 'Invalid two-factor authentication code.'
                     }, status=status.HTTP_403_FORBIDDEN)
 
+        clear_failed_attempts(email, ip)
         merge_guest_cart(request, user)
         tokens = generate_tokens_for_user(user)
         response = Response({
@@ -466,6 +470,15 @@ class ProfileView(generics.RetrieveUpdateAPIView):
                 status=status.HTTP_400_BAD_REQUEST
             )
 
+        raw_password = request.data.get('confirm_password')
+        if raw_password is None:
+            raw_password = request.data.get('password')
+        if not raw_password or not user.check_password(str(raw_password)):
+            return Response(
+                {'error': 'Current password verification is required to erase your account.'},
+                status=status.HTTP_403_FORBIDDEN
+            )
+
         with transaction.atomic():
             import uuid
             from django.db.models import Q
@@ -497,15 +510,29 @@ class ProfileView(generics.RetrieveUpdateAPIView):
                 notes='',
             )
 
-            from apps.quotations.models import QuoteRequest
-            QuoteRequest.objects.filter(
+            from apps.quotations.models import QuoteRequest, QuoteAttachment
+            quote_qs = QuoteRequest.objects.filter(
                 Q(user=user) | Q(user__isnull=True, customer_email__iexact=original_email)
-            ).update(
+            )
+            attachments = QuoteAttachment.objects.filter(quote_request__in=quote_qs)
+            for attachment in attachments:
+                if attachment.file:
+                    attachment.file.delete(save=False)
+            attachments.delete()
+            quote_qs.update(
                 customer_name='Deactivated User',
                 customer_email=erased_email,
                 customer_phone='',
                 project_location='[ERASED]',
                 additional_notes='',
+            )
+
+            from apps.communications.models import ContactEnquiry
+            ContactEnquiry.objects.filter(email__iexact=original_email).update(
+                name='Deactivated User',
+                email=erased_email,
+                phone='',
+                message='[ERASED]',
             )
 
             user.addresses.all().delete()

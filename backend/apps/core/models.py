@@ -1,9 +1,17 @@
+from __future__ import annotations
+
 import uuid
+from typing import TYPE_CHECKING, ClassVar, cast
+
 from django.db import models
 from django.db.models.functions import Lower
 from django.contrib.auth.models import AbstractUser, BaseUserManager
 
-class UserManager(BaseUserManager):
+if TYPE_CHECKING:
+    from django.db.models.expressions import Combinable
+
+
+class UserManager(BaseUserManager["User"]):
     def create_user(self, email, password=None, **extra_fields):
         if not email:
             raise ValueError('The Email field must be set')
@@ -33,16 +41,19 @@ class User(AbstractUser):
         ('SUPPORT_ADMIN', 'Support Administrator'),
         ('VIEWER', 'Viewer (Read-Only)'),
     )
-    username = None
+    username = None  # type: ignore
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    email = models.EmailField(unique=True, db_index=True)
+    email: models.EmailField[str | Combinable, str] = cast(
+        "models.EmailField[str | Combinable, str]",
+        models.EmailField(unique=True, db_index=True),
+    )
     phone = models.CharField(max_length=20, blank=True)
     role = models.CharField(max_length=20, choices=ROLE_CHOICES, default='CUSTOMER')
     is_verified = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
-    objects = UserManager()
+    objects: ClassVar[UserManager] = UserManager()  # type: ignore
 
     USERNAME_FIELD = 'email'
     REQUIRED_FIELDS = ['first_name', 'last_name']
@@ -76,7 +87,7 @@ class CustomerProfile(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     user = models.OneToOneField(User, on_delete=models.CASCADE, related_name='profile')
     company_name = models.CharField(max_length=200, blank=True)
-    gst_number = models.CharField(max_length=30, default='CLIENT INPUT REQUIRED')
+    gst_number = models.CharField(max_length=30, default='', blank=True)
     notes = models.TextField(blank=True)
 
     def __str__(self):

@@ -8,10 +8,12 @@ import {
   TextAnimate,
   RevealSection,
   LuxuryButton,
+  LuxuryInput,
   LuxuryLinkButton,
   LuxuryTabs,
 } from '../components/cult';
-import { Package, FileText, CheckCircle2, XCircle, ArrowUpRight, Shield, Trash2, Lock, AlertTriangle } from 'lucide-react';
+import { Modal } from '../components/common/Modal';
+import { Package, FileText, CheckCircle2, XCircle, ArrowUpRight, Shield, Trash2, Lock, AlertTriangle, AlertCircle } from 'lucide-react';
 
 export const DashboardPage: React.FC = () => {
   const { user, logout } = useAuth();
@@ -21,6 +23,9 @@ export const DashboardPage: React.FC = () => {
   const [quotes, setQuotes] = useState<QuoteRequest[]>([]);
   const [loading, setLoading] = useState(true);
   const [erasingAccount, setErasingAccount] = useState(false);
+  const [showEraseModal, setShowEraseModal] = useState(false);
+  const [erasePassword, setErasePassword] = useState('');
+  const [eraseError, setEraseError] = useState('');
 
   useEffect(() => {
     if (!user) {
@@ -57,20 +62,37 @@ export const DashboardPage: React.FC = () => {
     }
   };
 
-  const handleDeleteAccount = async () => {
-    const confirmed = window.confirm(
-      'Are you sure you want to erase your personal account data? In compliance with the Digital Personal Data Protection Act, 2023, your profile details, contact numbers, and saved delivery addresses will be permanently deleted and anonymized. Financial transaction invoices will be retained for statutory tax compliance.'
-    );
-    if (!confirmed) return;
+  const handleOpenEraseModal = () => {
+    setErasePassword('');
+    setEraseError('');
+    setShowEraseModal(true);
+  };
 
+  const handleCloseEraseModal = () => {
+    if (erasingAccount) return;
+    setShowEraseModal(false);
+    setErasePassword('');
+    setEraseError('');
+  };
+
+  const handleDeleteAccount = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!erasePassword.trim()) {
+      setEraseError('Please enter your current password to confirm account erasure.');
+      return;
+    }
+
+    setEraseError('');
     setErasingAccount(true);
     try {
-      await api.delete('/auth/profile/');
-      alert('Your account data has been erased and deactivated successfully.');
+      await api.delete('/auth/profile/', {
+        data: { confirm_password: erasePassword },
+      });
+      setShowEraseModal(false);
       await logout();
       navigate('/');
     } catch (err: any) {
-      alert(err.response?.data?.error || 'Failed to process data erasure request.');
+      setEraseError(err.response?.data?.error || 'Failed to process data erasure request.');
     } finally {
       setErasingAccount(false);
     }
@@ -346,7 +368,7 @@ export const DashboardPage: React.FC = () => {
               <LuxuryButton
                 variant="danger"
                 size="sm"
-                onClick={handleDeleteAccount}
+                onClick={handleOpenEraseModal}
                 disabled={erasingAccount}
               >
                 <Trash2 className="w-4 h-4" />
@@ -360,6 +382,56 @@ export const DashboardPage: React.FC = () => {
           </TextureCard>
         )}
       </div>
+
+      <Modal
+        isOpen={showEraseModal}
+        onClose={handleCloseEraseModal}
+        title="Confirm Personal Data Erasure"
+      >
+        <form onSubmit={handleDeleteAccount} className="space-y-5">
+          <p className="text-xs text-[#B9AD9D] leading-relaxed font-light">
+            In compliance with the Digital Personal Data Protection Act, 2023, your profile details, contact numbers, saved delivery addresses, and quotation attachments will be permanently deleted and anonymized. Financial transaction invoices are retained for statutory tax compliance (CGST Act Section 36).
+          </p>
+
+          {eraseError && (
+            <div className="p-3 bg-[#6F4E37]/25 border border-[#6F4E37] text-[#F8F4EE] text-xs rounded-sm flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 text-[#DCC7A1] shrink-0" />
+              <span>{eraseError}</span>
+            </div>
+          )}
+
+          <LuxuryInput
+            label="Enter Current Password to Confirm *"
+            type="password"
+            required
+            autoComplete="current-password"
+            value={erasePassword}
+            onChange={(e) => setErasePassword(e.target.value)}
+            placeholder="Your current account password"
+          />
+
+          <div className="flex flex-wrap items-center justify-end gap-3 pt-2">
+            <LuxuryButton
+              type="button"
+              variant="subtle"
+              size="sm"
+              onClick={handleCloseEraseModal}
+              disabled={erasingAccount}
+            >
+              Cancel
+            </LuxuryButton>
+            <LuxuryButton
+              type="submit"
+              variant="danger"
+              size="sm"
+              disabled={erasingAccount}
+            >
+              <Trash2 className="w-4 h-4" />
+              <span>{erasingAccount ? 'Erasing Account...' : 'Permanently Erase Data'}</span>
+            </LuxuryButton>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 };

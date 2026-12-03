@@ -34,7 +34,11 @@ class TestDPDPSecurityMeasures:
         cart = Cart.objects.create(user=user)
 
         self.client.force_authenticate(user=user)
-        response = self.client.delete(reverse('auth_profile'))
+        response = self.client.delete(
+            reverse('auth_profile'),
+            {'confirm_password': 'ComplexPassword123!'},
+            format='json',
+        )
 
         assert response.status_code == status.HTTP_200_OK
         assert 'erased' in response.data['message'].lower()

@@ -4,7 +4,8 @@ import logging
 import uuid
 from decimal import Decimal
 from django.conf import settings
-from django.db import transaction
+from django.core.cache import cache
+from django.db import IntegrityError, transaction
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework import permissions, status
@@ -12,6 +13,7 @@ from rest_framework import permissions, status
 from apps.orders.models import Order
 from apps.core.throttling import CartThrottle
 from .models import Payment, PaymentAuditLog, WebhookDelivery
+from .permissions import IsAdminViewerOrHigher
 from .serializers import (
     CODConfirmSerializer,
     YouPICreateSessionSerializer,
@@ -63,12 +65,23 @@ class CODConfirmView(APIView):
 
             existing_payment = Payment.objects.filter(order=order).first()
             if existing_payment:
-                if existing_payment.status in ('OBSERVED_SUCCESS', 'PENDING_VERIFICATION', 'SUCCESS'):
+                if existing_payment.provider == 'YOUPI_UPI':
+                    if existing_payment.status in ('INITIATED', 'OBSERVED_SUCCESS', 'PENDING_VERIFICATION', 'SUCCESS'):
+                        return Response(
+                            {'error': f"Cannot switch payment method to COD: an existing {existing_payment.provider} payment is in status '{existing_payment.status}'."},
+                            status=status.HTTP_409_CONFLICT
+                        )
+                    if existing_payment.status not in ('CANCELLED', 'FAILED', 'EXPIRED'):
+                        return Response(
+                            {'error': f"Cannot switch payment method to COD from status '{existing_payment.status}'."},
+                            status=status.HTTP_409_CONFLICT
+                        )
+                elif existing_payment.status in ('OBSERVED_SUCCESS', 'PENDING_VERIFICATION', 'SUCCESS'):
                     return Response(
                         {'error': f"Order has already been paid or payment is in progress (status='{existing_payment.status}')."},
                         status=status.HTTP_409_CONFLICT
                     )
-                if existing_payment.provider != 'COD':
+                elif existing_payment.provider != 'COD':
                     return Response(
                         {'error': f"Cannot switch payment method to COD: an existing {existing_payment.provider} payment exists."},
                         status=status.HTTP_409_CONFLICT
@@ -78,6 +91,9 @@ class CODConfirmView(APIView):
                 order=order,
                 defaults={
                     'provider': 'COD',
+                    'gateway_payment_id': '',
+                    'provider_order_id': '',
+                    'failure_reason': '',
                     'amount': order.total_amount,
                     'currency': 'INR',
                     'status': 'INITIATED',
@@ -143,77 +159,121 @@ class YouPICreateSessionView(APIView):
                 status=status.HTTP_409_CONFLICT
             )
 
-        # Invoke YouPI-PG Gateway Client BEFORE database select_for_update lock
-        client = YouPIClient()
-        customer_name = f"{request.user.first_name} {request.user.last_name}".strip() or request.user.email
-        customer_email = request.user.email
-        customer_phone = request.user.phone or ''
+        lock_key = f"youpi_session_lock:{order.order_number}"
+        if not cache.add(lock_key, "1", timeout=15):
+            return Response(
+                {'error': 'Payment session creation is already in progress. Please wait a moment.'},
+                status=status.HTTP_409_CONFLICT
+            )
 
         try:
-            session_data = client.create_session(
-                order_id=order.order_number,
-                amount=order.total_amount,
-                currency='INR',
-                customer_name=customer_name,
-                customer_email=customer_email,
-                customer_phone=customer_phone,
-                idempotency_key=idempotency_key
-            )
-        except YouPIAdapterError as err:
-            safe_err = sanitize_log_text(str(err))
-            logger.error(f"YouPI session creation failed for order {order_number}: {safe_err}")
-            return Response(
-                {'error': 'Payment service is temporarily unavailable. Please try again or choose Cash on Delivery.'},
-                status=status.HTTP_503_SERVICE_UNAVAILABLE
-            )
+            existing_payment = Payment.objects.filter(order=order).first()
+            if existing_payment:
+                if existing_payment.status in ('OBSERVED_SUCCESS', 'PENDING_VERIFICATION', 'SUCCESS'):
+                    return Response(
+                        {'error': f"Order payment is already in status '{existing_payment.status}'."},
+                        status=status.HTTP_409_CONFLICT
+                    )
+                existing_checkout_url = ''
+                if isinstance(existing_payment.raw_response, dict):
+                    existing_checkout_url = (
+                        existing_payment.raw_response.get('checkoutUrl')
+                        or existing_payment.raw_response.get('checkout_url')
+                        or ''
+                    )
+                if (
+                    existing_payment.provider == 'YOUPI_UPI'
+                    and existing_payment.status == 'INITIATED'
+                    and existing_payment.gateway_payment_id
+                    and existing_checkout_url
+                ):
+                    return Response({
+                        'success': True,
+                        'payment_id': existing_payment.gateway_payment_id,
+                        'order_number': order.order_number,
+                        'amount': str(order.total_amount),
+                        'currency': 'INR',
+                        'checkout_url': existing_checkout_url,
+                        'status': 'INITIATED',
+                    }, status=status.HTTP_200_OK)
 
-        with transaction.atomic():
-            locked_order = Order.objects.select_for_update().get(id=order.id)
-            if locked_order.status != 'Pending' or locked_order.payment_status == 'Paid':
+            # Invoke YouPI-PG Gateway Client BEFORE database select_for_update lock
+            client = YouPIClient()
+            customer_name = f"{request.user.first_name} {request.user.last_name}".strip() or request.user.email
+            customer_email = request.user.email
+            customer_phone = request.user.phone or ''
+
+            try:
+                session_data = client.create_session(
+                    order_id=order.order_number,
+                    amount=order.total_amount,
+                    currency='INR',
+                    customer_name=customer_name,
+                    customer_email=customer_email,
+                    customer_phone=customer_phone,
+                    idempotency_key=idempotency_key
+                )
+            except YouPIAdapterError as err:
+                safe_err = sanitize_log_text(str(err))
+                logger.error(f"YouPI session creation failed for order {order_number}: {safe_err}")
                 return Response(
-                    {'error': f"Order state changed (status='{locked_order.status}', payment_status='{locked_order.payment_status}')."},
-                    status=status.HTTP_409_CONFLICT
+                    {'error': 'Payment service is temporarily unavailable. Please try again or choose Cash on Delivery.'},
+                    status=status.HTTP_503_SERVICE_UNAVAILABLE
                 )
 
-            if hasattr(locked_order, 'payment') and locked_order.payment.status in ('OBSERVED_SUCCESS', 'PENDING_VERIFICATION', 'SUCCESS'):
-                return Response(
-                    {'error': f"Order payment status changed (status='{locked_order.payment.status}')."},
-                    status=status.HTTP_409_CONFLICT
+            with transaction.atomic():
+                locked_order = Order.objects.select_for_update().get(id=order.id)
+                if locked_order.status != 'Pending' or locked_order.payment_status == 'Paid':
+                    return Response(
+                        {'error': f"Order state changed (status='{locked_order.status}', payment_status='{locked_order.payment_status}')."},
+                        status=status.HTTP_409_CONFLICT
+                    )
+
+                if hasattr(locked_order, 'payment') and locked_order.payment.status in ('OBSERVED_SUCCESS', 'PENDING_VERIFICATION', 'SUCCESS'):
+                    return Response(
+                        {'error': f"Order payment status changed (status='{locked_order.payment.status}')."},
+                        status=status.HTTP_409_CONFLICT
+                    )
+
+                raw_payload = dict(session_data.get('raw') or {})
+                if session_data.get('checkout_url'):
+                    raw_payload.setdefault('checkoutUrl', session_data['checkout_url'])
+
+                payment, created = Payment.objects.update_or_create(
+                    order=locked_order,
+                    defaults={
+                        'provider': 'YOUPI_UPI',
+                        'gateway_payment_id': session_data['payment_id'],
+                        'provider_order_id': session_data['order_id'],
+                        'amount': locked_order.total_amount,
+                        'currency': 'INR',
+                        'status': 'INITIATED',
+                        'settlement_state': 'UNSETTLED',
+                        'reconciliation_status': 'PENDING',
+                        'idempotency_key': idempotency_key,
+                        'raw_response': raw_payload
+                    }
                 )
 
-            payment, created = Payment.objects.update_or_create(
-                order=locked_order,
-                defaults={
-                    'provider': 'YOUPI_UPI',
-                    'gateway_payment_id': session_data['payment_id'],
-                    'provider_order_id': session_data['order_id'],
-                    'amount': locked_order.total_amount,
-                    'currency': 'INR',
-                    'status': 'INITIATED',
-                    'settlement_state': 'UNSETTLED',
-                    'reconciliation_status': 'PENDING',
-                    'idempotency_key': idempotency_key,
-                    'raw_response': session_data['raw']
-                }
-            )
+                payment.log_audit(
+                    action='SESSION_CREATED',
+                    from_status='NONE' if created else payment.status,
+                    to_status='INITIATED',
+                    actor=request.user.email,
+                    notes=f"Created YouPI session {session_data['payment_id']} on {client.base_url}"
+                )
 
-            payment.log_audit(
-                action='SESSION_CREATED',
-                from_status='NONE' if created else payment.status,
-                to_status='INITIATED',
-                actor=request.user.email,
-                notes=f"Created YouPI session {session_data['payment_id']} on {client.base_url}"
-            )
-
-        return Response({
-            'success': True,
-            'payment_id': session_data['payment_id'],
-            'order_number': locked_order.order_number,
-            'amount': str(locked_order.total_amount),
-            'currency': 'INR',
-            'checkout_url': session_data['checkout_url'],
-            'status': 'INITIATED'
-        }, status=status.HTTP_201_CREATED)
+            return Response({
+                'success': True,
+                'payment_id': session_data['payment_id'],
+                'order_number': locked_order.order_number,
+                'amount': str(locked_order.total_amount),
+                'currency': 'INR',
+                'checkout_url': session_data['checkout_url'],
+                'status': 'INITIATED'
+            }, status=status.HTTP_201_CREATED)
+        finally:
+            cache.delete(lock_key)
 
 
 class YouPIStatusView(APIView):
@@ -361,15 +421,19 @@ class YouPICancelSessionView(APIView):
                 actor=request.user.email,
                 notes=reason
             )
+            gateway_payment_id = payment.gateway_payment_id
+            resp_order_number = payment.order.order_number
+            resp_status = payment.status
 
-            # Inform gateway asynchronously / best-effort
+        # Inform gateway after DB transaction commits / lock is released
+        if gateway_payment_id:
             client = YouPIClient()
-            client.cancel_session(payment.gateway_payment_id, reason=reason)
+            client.cancel_session(gateway_payment_id, reason=reason)
 
         return Response({
             'message': 'Payment session cancelled successfully.',
-            'order_number': payment.order.order_number,
-            'payment_status': payment.status
+            'order_number': resp_order_number,
+            'payment_status': resp_status
         })
 
 
@@ -426,26 +490,34 @@ class YouPIWebhookView(APIView):
             hashlib.sha256(f"{timestamp}.".encode('utf-8') + raw_body).hexdigest()
         )
 
-        # 3. Idempotency Check on Delivery ID
-        existing_delivery = WebhookDelivery.objects.filter(delivery_id=effective_delivery_id).first()
-        if existing_delivery and existing_delivery.processed:
-            logger.info(f"YouPI Webhook duplicate delivery {effective_delivery_id} ignored.")
-            return Response({'status': 'already_processed', 'deliveryId': effective_delivery_id}, status=status.HTTP_200_OK)
-
-        webhook_delivery, _ = WebhookDelivery.objects.get_or_create(
-            delivery_id=effective_delivery_id,
-            defaults={
-                'event': event_type or payload.get('event', 'UNKNOWN'),
-                'payment_id': str(payload.get('paymentId', '')),
-                'order_id': str(payload.get('orderId', '')),
-                'signature_verified': True,
-                'payload': payload,
-                'processed': False
-            }
-        )
-
-        # 4. State Machine Transition & Settlement Enforcement
+        # 3. Atomic Idempotency Check on Delivery ID + 4. State Machine Transition
         with transaction.atomic():
+            try:
+                webhook_delivery = WebhookDelivery.objects.select_for_update().get(
+                    delivery_id=effective_delivery_id
+                )
+            except WebhookDelivery.DoesNotExist:
+                try:
+                    with transaction.atomic():
+                        webhook_delivery = WebhookDelivery.objects.create(
+                            delivery_id=effective_delivery_id,
+                            event=event_type or payload.get('event', 'UNKNOWN'),
+                            payment_id=str(payload.get('paymentId', '')),
+                            order_id=str(payload.get('orderId', '')),
+                            signature_verified=True,
+                            payload=payload,
+                            processed=False
+                        )
+                    webhook_delivery = WebhookDelivery.objects.select_for_update().get(id=webhook_delivery.id)
+                except IntegrityError:
+                    webhook_delivery = WebhookDelivery.objects.select_for_update().get(
+                        delivery_id=effective_delivery_id
+                    )
+
+            if webhook_delivery.processed:
+                logger.info(f"YouPI Webhook duplicate delivery {effective_delivery_id} ignored.")
+                return Response({'status': 'already_processed', 'deliveryId': effective_delivery_id}, status=status.HTTP_200_OK)
+
             order_id = payload.get('orderId')
             payment_id = payload.get('paymentId')
             event = payload.get('event') or event_type
@@ -614,7 +686,7 @@ class AdminPaymentMonitorView(APIView):
     """
     Administrative monitoring view for payments, settlement states, and webhook deliveries.
     """
-    permission_classes = [permissions.IsAdminUser]
+    permission_classes = [IsAdminViewerOrHigher]
 
     def get(self, request):
         provider = request.query_params.get('provider')

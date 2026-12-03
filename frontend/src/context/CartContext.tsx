@@ -17,7 +17,7 @@ interface CartContextType {
 const CartContext = createContext<CartContextType | undefined>(undefined);
 
 export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const [cart, setCart] = useState<Cart | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -34,8 +34,9 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   useEffect(() => {
+    if (authLoading) return;
     fetchCart();
-  }, [user]);
+  }, [authLoading, user]);
 
   const addToCart = async (productId: string, quantity = 1, variantId?: string) => {
     const res = await api.post('/cart/items/', {

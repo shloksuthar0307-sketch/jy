@@ -1,14 +1,17 @@
 import csv
 import json
 import logging
+import re
 import time
 import uuid
 from datetime import datetime, timedelta
 from decimal import Decimal
+from urllib.parse import urlencode
 
 from django.conf import settings
 from django.db import connection, transaction
-from django.db.models import Avg, Count, F, Q, Sum
+from django.db.models import Avg, Count, F, Max, Q, Sum
+from django.db.models.functions import TruncDate, TruncMonth, TruncWeek
 from django.http import HttpResponse
 from django.utils import timezone
 from rest_framework import permissions, status
@@ -85,6 +88,29 @@ def check_admin_password_confirmation(request):
     if require_reauth or request.headers.get('X-Require-Reauth'):
         return False
     return True
+
+
+def _has_csv_export_permission(request):
+    return (
+        IsFinanceAdminOrHigher().has_permission(request, None) or
+        IsPaymentAdminOrHigher().has_permission(request, None)
+    )
+
+
+def _parse_date_param(raw_val, param_name):
+    if not raw_val:
+        return None, None
+    try:
+        return datetime.strptime(str(raw_val).strip(), '%Y-%m-%d').date(), None
+    except (ValueError, TypeError):
+        return None, Response(
+            {'error': f"Invalid '{param_name}' date format. Expected YYYY-MM-DD."},
+            status=status.HTTP_400_BAD_REQUEST
+        )
+
+
+UPI_VPA_REGEX = re.compile(r'^[\w.\-]+@[\w.\-]+$')
+ALLOWED_REPORT_TYPES = {'daily', 'failed', 'reconciliation', 'cod', 'refund'}
 
 
 
@@ -191,33 +217,41 @@ class AdminPaymentAnalyticsView(APIView):
     permission_classes = [IsAdminViewerOrHigher]
 
     def get(self, request):
-        now = timezone.now()
-        days_count = 30
+        now = timezone.localtime(timezone.now())
+        to_date = lambda val: val.date() if isinstance(val, datetime) else val
+
+        # 1. Daily series (last 30 days) in a single TruncDate query
+        start_30d = (now - timedelta(days=29)).replace(hour=0, minute=0, second=0, microsecond=0)
+        daily_rows = (
+            Payment.objects.filter(created_at__gte=start_30d)
+            .annotate(day=TruncDate('created_at'))
+            .values('day')
+            .annotate(
+                volume=Count('id'),
+                success=Count('id', filter=Q(reconciliation_status='RECONCILED', status='SUCCESS')),
+                failed=Count('id', filter=Q(status='FAILED')),
+                revenue=Sum('amount', filter=Q(reconciliation_status='RECONCILED', status='SUCCESS')),
+            )
+        )
+        daily_map = {
+            to_date(row['day']).strftime('%Y-%m-%d'): row
+            for row in daily_rows if row['day']
+        }
+
         daily_series = []
-
-        for i in range(days_count - 1, -1, -1):
-            day_dt = now - timedelta(days=i)
-            start = day_dt.replace(hour=0, minute=0, second=0, microsecond=0)
-            end = day_dt.replace(hour=23, minute=59, second=59, microsecond=999999)
-            date_label = start.strftime('%Y-%m-%d')
-
-            day_qs = Payment.objects.filter(created_at__range=(start, end))
-            total_cnt = day_qs.count()
-            success_cnt = day_qs.filter(reconciliation_status='RECONCILED', status='SUCCESS').count()
-            failed_cnt = day_qs.filter(status='FAILED').count()
-            revenue = day_qs.filter(
-                reconciliation_status='RECONCILED', status='SUCCESS'
-            ).aggregate(s=Sum('amount'))['s'] or Decimal('0.00')
-
+        for i in range(29, -1, -1):
+            day_dt = (now - timedelta(days=i)).date()
+            date_label = day_dt.strftime('%Y-%m-%d')
+            row = daily_map.get(date_label, {})
             daily_series.append({
                 'date': date_label,
-                'volume': total_cnt,
-                'success': success_cnt,
-                'failed': failed_cnt,
-                'revenue': float(revenue),
+                'volume': row.get('volume', 0) or 0,
+                'success': row.get('success', 0) or 0,
+                'failed': row.get('failed', 0) or 0,
+                'revenue': float(row.get('revenue') or Decimal('0.00')),
             })
 
-        # Payment Method Distribution
+        # 2. Payment Method Distribution
         providers = Payment.objects.values('provider').annotate(
             count=Count('id'),
             volume=Sum('amount')
@@ -231,32 +265,65 @@ class AdminPaymentAnalyticsView(APIView):
             } for p in providers
         ]
 
-        # Weekly Revenue (last 8 weeks)
+        # 3. Weekly Revenue (last 8 weeks) in a single TruncWeek query
+        current_monday_dt = (now - timedelta(days=now.weekday())).replace(hour=0, minute=0, second=0, microsecond=0)
+        start_8w = current_monday_dt - timedelta(weeks=7)
+        weekly_rows = (
+            Payment.objects.filter(
+                reconciliation_status='RECONCILED',
+                status='SUCCESS',
+                created_at__gte=start_8w,
+            )
+            .annotate(week_start=TruncWeek('created_at'))
+            .values('week_start')
+            .annotate(revenue=Sum('amount'))
+        )
+        weekly_map = {
+            to_date(row['week_start']): float(row['revenue'] or Decimal('0.00'))
+            for row in weekly_rows if row['week_start']
+        }
+
         weekly_series = []
         for w in range(7, -1, -1):
-            w_start = (now - timedelta(weeks=w + 1)).replace(hour=0, minute=0, second=0, microsecond=0)
-            w_end = (now - timedelta(weeks=w)).replace(hour=23, minute=59, second=59, microsecond=999999)
-            rev = Payment.objects.filter(
-                reconciliation_status='RECONCILED', status='SUCCESS', created_at__range=(w_start, w_end)
-            ).aggregate(s=Sum('amount'))['s'] or Decimal('0.00')
+            w_monday = (current_monday_dt - timedelta(weeks=w)).date()
             weekly_series.append({
                 'week': f"W-{8 - w}",
-                'label': w_start.strftime('%d %b'),
-                'revenue': float(rev)
+                'label': w_monday.strftime('%d %b'),
+                'revenue': weekly_map.get(w_monday, 0.0),
             })
 
-        # Monthly Revenue (last 6 months)
+        # 4. Monthly Revenue (last 6 months) in a single TruncMonth query
+        months_list = []
+        for offset in range(5, -1, -1):
+            m = now.month - offset
+            y = now.year
+            while m <= 0:
+                m += 12
+                y -= 1
+            months_list.append((y, m))
+
+        first_y, first_m = months_list[0]
+        start_6m = now.replace(year=first_y, month=first_m, day=1, hour=0, minute=0, second=0, microsecond=0)
+        monthly_rows = (
+            Payment.objects.filter(
+                reconciliation_status='RECONCILED',
+                status='SUCCESS',
+                created_at__gte=start_6m,
+            )
+            .annotate(month_start=TruncMonth('created_at'))
+            .values('month_start')
+            .annotate(revenue=Sum('amount'))
+        )
+        monthly_map = {
+            (to_date(row['month_start']).year, to_date(row['month_start']).month): float(row['revenue'] or Decimal('0.00'))
+            for row in monthly_rows if row['month_start']
+        }
+
         monthly_series = []
-        for m in range(5, -1, -1):
-            # approximate 30 days
-            m_start = (now - timedelta(days=m * 30 + 30)).replace(hour=0, minute=0, second=0, microsecond=0)
-            m_end = (now - timedelta(days=m * 30)).replace(hour=23, minute=59, second=59, microsecond=999999)
-            rev = Payment.objects.filter(
-                reconciliation_status='RECONCILED', status='SUCCESS', created_at__range=(m_start, m_end)
-            ).aggregate(s=Sum('amount'))['s'] or Decimal('0.00')
+        for y, m in months_list:
             monthly_series.append({
-                'month': m_start.strftime('%b %Y'),
-                'revenue': float(rev)
+                'month': datetime(y, m, 1).strftime('%b %Y'),
+                'revenue': monthly_map.get((y, m), 0.0),
             })
 
         return Response({
@@ -307,18 +374,18 @@ class AdminPaymentTransactionsView(APIView):
             qs = qs.filter(reconciliation_status=reconciliation_status)
 
         date_from = request.query_params.get('date_from')
-        if date_from:
-            try:
-                qs = qs.filter(created_at__date__gte=date_from)
-            except ValueError:
-                pass
+        parsed_from, err_resp = _parse_date_param(date_from, 'date_from')
+        if err_resp:
+            return err_resp
+        if parsed_from:
+            qs = qs.filter(created_at__date__gte=parsed_from)
 
         date_to = request.query_params.get('date_to')
-        if date_to:
-            try:
-                qs = qs.filter(created_at__date__lte=date_to)
-            except ValueError:
-                pass
+        parsed_to, err_resp = _parse_date_param(date_to, 'date_to')
+        if err_resp:
+            return err_resp
+        if parsed_to:
+            qs = qs.filter(created_at__date__lte=parsed_to)
 
         # Sorting
         sort_by = request.query_params.get('sort_by', '-created_at')
@@ -330,6 +397,12 @@ class AdminPaymentTransactionsView(APIView):
 
         # CSV / Excel Export
         if request.query_params.get('export') == 'csv':
+            if not _has_csv_export_permission(request):
+                return Response(
+                    {'error': 'Forbidden. CSV export requires Payment Admin or Finance Admin privileges.'},
+                    status=status.HTTP_403_FORBIDDEN
+                )
+
             response = HttpResponse(content_type='text/csv')
             response['Content-Disposition'] = f'attachment; filename="transactions_{datetime.now().strftime("%Y%m%d_%H%M%S")}.csv"'
             writer = csv.writer(response)
@@ -349,6 +422,7 @@ class AdminPaymentTransactionsView(APIView):
                 'Created At',
                 'Updated At'
             ])
+            exported_count = 0
             for p in qs[:5000]:
                 u = p.order.user
                 cust_name = f"{u.first_name} {u.last_name}".strip() or u.email
@@ -368,6 +442,27 @@ class AdminPaymentTransactionsView(APIView):
                     p.created_at.strftime('%Y-%m-%d %H:%M:%S'),
                     p.updated_at.strftime('%Y-%m-%d %H:%M:%S'),
                 ]])
+                exported_count += 1
+
+            log_admin_action(
+                request=request,
+                action='EXPORT_CSV',
+                target_type='PAYMENT',
+                target_id='transactions_csv',
+                new_state={
+                    'exported_rows': exported_count,
+                    'filters': {
+                        'search': search,
+                        'provider': provider or '',
+                        'status': status_param or '',
+                        'settlement_status': settlement_status or '',
+                        'reconciliation_status': reconciliation_status or '',
+                        'date_from': date_from or '',
+                        'date_to': date_to or '',
+                    },
+                },
+                reason=f"Exported {exported_count} transaction row(s) to CSV."
+            )
             return response
 
         # Pagination
@@ -813,7 +908,7 @@ class AdminCustomerPaymentsView(APIView):
     def get(self, request):
         search = request.query_params.get('search', '').strip()
 
-        users_qs = User.objects.filter(orders__isnull=False).distinct()
+        users_qs = User.objects.filter(orders__isnull=False)
         if search:
             users_qs = users_qs.filter(
                 Q(email__icontains=search) |
@@ -821,19 +916,39 @@ class AdminCustomerPaymentsView(APIView):
                 Q(last_name__icontains=search)
             )
 
+        annotated_users = (
+            users_qs.annotate(
+                total_transactions=Count('orders__payment', distinct=True),
+                total_reconciled_payments=Count(
+                    'orders__payment',
+                    filter=Q(
+                        orders__payment__reconciliation_status='RECONCILED',
+                        orders__payment__status='SUCCESS',
+                    ),
+                    distinct=True,
+                ),
+                failed_payments=Count(
+                    'orders__payment',
+                    filter=Q(orders__payment__status='FAILED'),
+                    distinct=True,
+                ),
+                total_reconciled_spending=Sum(
+                    'orders__payment__amount',
+                    filter=Q(
+                        orders__payment__reconciliation_status='RECONCILED',
+                        orders__payment__status='SUCCESS',
+                    ),
+                ),
+                last_payment_date=Max('orders__payment__created_at'),
+            )
+            .order_by('-last_payment_date', 'id')[:100]
+        )
+
         customers = []
-        for user in users_qs[:100]:
-            user_payments = Payment.objects.filter(order__user=user)
-            total_tx = user_payments.count()
-            reconciled_cnt = user_payments.filter(reconciliation_status='RECONCILED', status='SUCCESS').count()
-            failed_cnt = user_payments.filter(status='FAILED').count()
-            total_spend = user_payments.filter(
-                reconciliation_status='RECONCILED', status='SUCCESS'
-            ).aggregate(s=Sum('amount'))['s'] or Decimal('0.00')
-
-            last_payment = user_payments.order_by('-created_at').first()
-
+        for user in annotated_users:
             full_name = user.get_full_name().strip() or user.email
+            total_spend = user.total_reconciled_spending or Decimal('0.00')
+            last_dt = user.last_payment_date
             customers.append({
                 'customer_id': str(user.id),
                 'id': str(user.id),
@@ -841,11 +956,11 @@ class AdminCustomerPaymentsView(APIView):
                 'name': full_name,
                 'email': user.email,
                 'phone': getattr(user, 'phone', ''),
-                'total_transactions': total_tx,
-                'total_reconciled_payments': reconciled_cnt,
-                'failed_payments': failed_cnt,
+                'total_transactions': user.total_transactions,
+                'total_reconciled_payments': user.total_reconciled_payments,
+                'failed_payments': user.failed_payments,
                 'total_reconciled_spending': str(total_spend),
-                'last_payment_date': last_payment.created_at.isoformat() if last_payment else None,
+                'last_payment_date': last_dt.isoformat() if last_dt else None,
             })
 
         return Response({'results': customers, 'count': len(customers)})
@@ -1055,14 +1170,16 @@ class AdminRefundActionView(APIView):
                 if total_completed + refund.amount >= refund.payment.amount:
                     refund.payment.status = 'REFUNDED'
                     refund.payment.save()
-                    if refund.order.status in ('Confirmed', 'Processing', 'Delivered', 'Returned'):
-                        try:
-                            refund.order.transition_to('Refunded')
-                            refund.order.payment_status = 'Refunded'
-                            refund.order.save()
-                        except Exception:
-                            refund.order.payment_status = 'Refunded'
-                            refund.order.save()
+                    if refund.order.status == 'Cancelled':
+                        refund.order.payment_status = 'Refunded'
+                        refund.order.save()
+                    elif refund.order.status != 'Refunded':
+                        refund.order.transition_to('Refunded')
+                        refund.order.payment_status = 'Refunded'
+                        refund.order.save()
+                    else:
+                        refund.order.payment_status = 'Refunded'
+                        refund.order.save()
 
             if review_notes:
                 refund.review_notes = f"{refund.review_notes}\n[{action}] {review_notes}".strip()
@@ -1097,14 +1214,15 @@ class AdminUpiQrView(APIView):
         # If empty, seed initial Jyoti Engineering default account
         if not configs.exists():
             default_vpa = getattr(settings, 'YOUPI_DEFAULT_VPA', 'jyotiengineering@icici')
+            default_name = 'Jyoti Engineering Works Primary UPI'
             GatewayAccountConfig.objects.create(
                 account_identifier=default_vpa,
-                account_name='Jyoti Engineering Works Primary UPI',
+                account_name=default_name,
                 bank_name='ICICI Bank Corporate',
                 provider_type='UPI_DIRECT',
                 is_active=True,
                 is_primary=True,
-                qr_data_string=f"upi://pay?pa={default_vpa}&pn=Jyoti%20Engineering%20Works&cu=INR",
+                qr_data_string=f"upi://pay?{urlencode({'pa': default_vpa, 'pn': 'Jyoti Engineering Works', 'cu': 'INR'})}",
                 connectivity_status='CONFIGURED'
             )
             configs = GatewayAccountConfig.objects.all()
@@ -1127,6 +1245,11 @@ class AdminUpiQrView(APIView):
         if not account_id or not account_name:
             return Response({'error': 'Account identifier (VPA) and Account Name are required.'}, status=status.HTTP_400_BAD_REQUEST)
 
+        if not UPI_VPA_REGEX.fullmatch(account_id):
+            return Response({'error': 'Invalid UPI VPA format. Expected format: handle@bank.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        qr_data_string = f"upi://pay?{urlencode({'pa': account_id, 'pn': account_name, 'cu': 'INR'})}"
+
         with transaction.atomic():
             if is_primary:
                 GatewayAccountConfig.objects.filter(is_primary=True).update(is_primary=False)
@@ -1137,7 +1260,7 @@ class AdminUpiQrView(APIView):
                 bank_name=bank_name,
                 is_active=True,
                 is_primary=is_primary,
-                qr_data_string=f"upi://pay?pa={account_id}&pn={account_name}&cu=INR",
+                qr_data_string=qr_data_string,
                 connectivity_status='ACTIVE'
             )
 
@@ -1153,6 +1276,9 @@ class AdminUpiQrView(APIView):
         return Response(GatewayAccountConfigSerializer(account).data, status=status.HTTP_201_CREATED)
 
     def patch(self, request, pk):
+        if not check_admin_password_confirmation(request):
+            return Response({'error': 'Fresh password confirmation required for this administrative action.'}, status=status.HTTP_403_FORBIDDEN)
+
         if not is_valid_uuid(pk):
             return Response({'error': 'Account config not found.'}, status=status.HTTP_404_NOT_FOUND)
 
@@ -1217,22 +1343,35 @@ class AdminReportsView(APIView):
 
     def get(self, request):
         report_type = request.query_params.get('type', 'daily')
+        if report_type not in ALLOWED_REPORT_TYPES:
+            return Response(
+                {'error': f"Invalid report type '{report_type}'. Allowed values: {sorted(ALLOWED_REPORT_TYPES)}."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
         date_from = request.query_params.get('date_from')
         date_to = request.query_params.get('date_to')
         export_csv = request.query_params.get('export') == 'csv'
 
+        if export_csv and not _has_csv_export_permission(request):
+            return Response(
+                {'error': 'Forbidden. CSV export requires Payment Admin or Finance Admin privileges.'},
+                status=status.HTTP_403_FORBIDDEN
+            )
+
+        parsed_from, err_resp = _parse_date_param(date_from, 'date_from')
+        if err_resp:
+            return err_resp
+        parsed_to, err_resp = _parse_date_param(date_to, 'date_to')
+        if err_resp:
+            return err_resp
+
         qs = Payment.objects.select_related('order', 'order__user')
 
-        if date_from:
-            try:
-                qs = qs.filter(created_at__date__gte=date_from)
-            except ValueError:
-                pass
-        if date_to:
-            try:
-                qs = qs.filter(created_at__date__lte=date_to)
-            except ValueError:
-                pass
+        if parsed_from:
+            qs = qs.filter(created_at__date__gte=parsed_from)
+        if parsed_to:
+            qs = qs.filter(created_at__date__lte=parsed_to)
 
         if report_type == 'failed':
             qs = qs.filter(status='FAILED')
@@ -1242,16 +1381,17 @@ class AdminReportsView(APIView):
             qs = qs.filter(provider='COD')
         elif report_type == 'refund':
             refund_qs = RefundRecord.objects.select_related('order', 'payment', 'order__user')
-            if date_from:
-                refund_qs = refund_qs.filter(created_at__date__gte=date_from)
-            if date_to:
-                refund_qs = refund_qs.filter(created_at__date__lte=date_to)
+            if parsed_from:
+                refund_qs = refund_qs.filter(created_at__date__gte=parsed_from)
+            if parsed_to:
+                refund_qs = refund_qs.filter(created_at__date__lte=parsed_to)
 
             if export_csv:
                 response = HttpResponse(content_type='text/csv')
                 response['Content-Disposition'] = 'attachment; filename="refund_report.csv"'
                 w = csv.writer(response)
                 w.writerow(['Refund ID', 'Order Number', 'Customer Email', 'Amount', 'Status', 'Reference', 'Reason', 'Date'])
+                exported_count = 0
                 for r in refund_qs:
                     w.writerow([sanitize_csv_cell(cell) for cell in [
                         str(r.id),
@@ -1263,6 +1403,22 @@ class AdminReportsView(APIView):
                         r.reason,
                         r.created_at,
                     ]])
+                    exported_count += 1
+                log_admin_action(
+                    request=request,
+                    action='EXPORT_CSV',
+                    target_type='REPORT',
+                    target_id='refund_report',
+                    new_state={
+                        'exported_rows': exported_count,
+                        'filters': {
+                            'type': report_type,
+                            'date_from': date_from or '',
+                            'date_to': date_to or '',
+                        },
+                    },
+                    reason=f"Exported {exported_count} refund report row(s) to CSV."
+                )
                 return response
 
             return Response({
@@ -1284,6 +1440,7 @@ class AdminReportsView(APIView):
             response['Content-Disposition'] = f'attachment; filename="{report_type}_report.csv"'
             w = csv.writer(response)
             w.writerow(['Transaction ID', 'Order Number', 'Customer Email', 'Amount', 'Provider', 'Status', 'Reconciliation', 'Reference', 'Date'])
+            exported_count = 0
             for p in qs[:2000]:
                 w.writerow([sanitize_csv_cell(cell) for cell in [
                     str(p.id),
@@ -1296,6 +1453,22 @@ class AdminReportsView(APIView):
                     p.utr_number or p.settlement_reference,
                     p.created_at.strftime('%Y-%m-%d %H:%M:%S'),
                 ]])
+                exported_count += 1
+            log_admin_action(
+                request=request,
+                action='EXPORT_CSV',
+                target_type='REPORT',
+                target_id=f'{report_type}_report',
+                new_state={
+                    'exported_rows': exported_count,
+                    'filters': {
+                        'type': report_type,
+                        'date_from': date_from or '',
+                        'date_to': date_to or '',
+                    },
+                },
+                reason=f"Exported {exported_count} {report_type} report row(s) to CSV."
+            )
             return response
 
         return Response({
@@ -1333,8 +1506,18 @@ class AdminAuditLogsView(APIView):
             qs = qs.filter(admin_email__icontains=admin_email)
 
         date_from = request.query_params.get('date_from')
-        if date_from:
-            qs = qs.filter(timestamp__date__gte=date_from)
+        parsed_from, err_resp = _parse_date_param(date_from, 'date_from')
+        if err_resp:
+            return err_resp
+        if parsed_from:
+            qs = qs.filter(timestamp__date__gte=parsed_from)
+
+        date_to = request.query_params.get('date_to')
+        parsed_to, err_resp = _parse_date_param(date_to, 'date_to')
+        if err_resp:
+            return err_resp
+        if parsed_to:
+            qs = qs.filter(timestamp__date__lte=parsed_to)
 
         try:
             page = max(1, int(request.query_params.get('page', 1)))

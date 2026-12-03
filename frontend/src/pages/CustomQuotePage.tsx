@@ -10,7 +10,12 @@ import {
   LuxuryInput,
   LuxuryTextarea,
 } from '../components/cult';
-import { Upload, CheckCircle2, AlertCircle, FileText } from 'lucide-react';
+import { Upload, CheckCircle2, AlertCircle, FileText, X } from 'lucide-react';
+
+const MAX_FILES = 5;
+const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10 MB
+const MAX_TOTAL_UPLOAD_SIZE = 15 * 1024 * 1024; // 15 MB
+const ALLOWED_EXTENSIONS = new Set(['pdf', 'png', 'jpg', 'jpeg', 'dwg', 'dxf', 'step', 'stp']);
 
 export const CustomQuotePage: React.FC = () => {
   const [searchParams] = useSearchParams();
@@ -27,7 +32,7 @@ export const CustomQuotePage: React.FC = () => {
     project_location: '',
     additional_notes: '',
   });
-  const [files, setFiles] = useState<FileList | null>(null);
+  const [files, setFiles] = useState<File[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [successInfo, setSuccessInfo] = useState<{ quote_number: string; message: string } | null>(null);
   const [errorMsg, setErrorMsg] = useState('');
@@ -44,9 +49,63 @@ export const CustomQuotePage: React.FC = () => {
     });
   }, []);
 
+  const handleFilesChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const incoming = e.target.files ? Array.from(e.target.files) : [];
+    e.target.value = '';
+    if (incoming.length === 0) return;
+
+    setErrorMsg('');
+    const nextFiles = [...files];
+
+    for (const file of incoming) {
+      const ext = file.name.split('.').pop()?.toLowerCase() || '';
+      if (!ALLOWED_EXTENSIONS.has(ext)) {
+        setErrorMsg(`File "${file.name}" has an unsupported format. Allowed: PDF, PNG, JPG, DWG, DXF, STEP.`);
+        return;
+      }
+      if (file.size > MAX_FILE_SIZE) {
+        setErrorMsg(`File "${file.name}" exceeds the 10 MB per-file limit.`);
+        return;
+      }
+      nextFiles.push(file);
+    }
+
+    if (nextFiles.length > MAX_FILES) {
+      setErrorMsg(`Maximum ${MAX_FILES} attachments are allowed per quote request.`);
+      return;
+    }
+
+    const totalBytes = nextFiles.reduce((sum, f) => sum + f.size, 0);
+    if (totalBytes > MAX_TOTAL_UPLOAD_SIZE) {
+      setErrorMsg('Total attachment size cannot exceed 15 MB.');
+      return;
+    }
+
+    setFiles(nextFiles);
+  };
+
+  const handleRemoveFile = (index: number) => {
+    setFiles((prev) => prev.filter((_, idx) => idx !== index));
+    setErrorMsg('');
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
+
+    if (files.length > MAX_FILES) {
+      setErrorMsg(`Maximum ${MAX_FILES} attachments are allowed per quote request.`);
+      return;
+    }
+    if (files.some((f) => f.size > MAX_FILE_SIZE)) {
+      setErrorMsg('One or more files exceed the 10 MB per-file limit.');
+      return;
+    }
+    if (files.reduce((sum, f) => sum + f.size, 0) > MAX_TOTAL_UPLOAD_SIZE) {
+      setErrorMsg('Total attachment size cannot exceed 15 MB.');
+      return;
+    }
+
     setSubmitting(true);
 
     try {
@@ -62,10 +121,8 @@ export const CustomQuotePage: React.FC = () => {
       payload.append('project_location', formData.project_location);
       payload.append('additional_notes', formData.additional_notes);
 
-      if (files) {
-        for (let i = 0; i < files.length; i++) {
-          payload.append('attachments', files[i]);
-        }
+      for (const file of files) {
+        payload.append('attachments', file);
       }
 
       const res = await api.post('/quotes/', payload, {
@@ -131,7 +188,7 @@ export const CustomQuotePage: React.FC = () => {
                       project_location: '',
                       additional_notes: '',
                     });
-                    setFiles(null);
+                    setFiles([]);
                   }}
                 >
                   Submit Another Project Enquiry
@@ -233,23 +290,38 @@ export const CustomQuotePage: React.FC = () => {
                     <Upload className="w-7 h-7 text-[#DCC7A1] mx-auto mb-2.5" />
                     <p className="text-xs text-[#F8F4EE]">Drag &amp; drop files or click to browse</p>
                     <p className="text-[11px] text-[#B9AD9D] mt-1 font-light">
-                      Supports PDF, DWG, DXF, PNG, JPG (Max 15MB)
+                      Supports PDF, DWG, DXF, STEP, PNG, JPG (Max 5 files, 10MB each, 15MB total)
                     </p>
                     <input
                       type="file"
                       multiple
-                      onChange={(e) => setFiles(e.target.files)}
+                      accept=".pdf,.png,.jpg,.jpeg,.dwg,.dxf,.step,.stp"
+                      onChange={handleFilesChange}
+                      aria-label="Upload architectural renders or CAD blueprints"
                       className="absolute inset-0 opacity-0 cursor-pointer"
                     />
                   </div>
-                  {files && files.length > 0 && (
+                  {files.length > 0 && (
                     <div className="text-xs text-[#B9AD9D] space-y-1.5 pt-1">
-                      {Array.from(files).map((f, i) => (
-                        <div key={i} className="flex items-center gap-2 text-[#DCC7A1]">
-                          <FileText className="w-3.5 h-3.5" />
-                          <span>
-                            {f.name} ({(f.size / 1024 / 1024).toFixed(2)} MB)
-                          </span>
+                      {files.map((f, i) => (
+                        <div
+                          key={`${f.name}-${f.size}-${i}`}
+                          className="flex items-center justify-between gap-2 px-3 py-2 bg-[#11100E] border border-[#3B3027] rounded-sm text-[#DCC7A1]"
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <FileText className="w-3.5 h-3.5 shrink-0" />
+                            <span className="truncate">
+                              {f.name} ({(f.size / 1024 / 1024).toFixed(2)} MB)
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveFile(i)}
+                            aria-label={`Remove ${f.name}`}
+                            className="p-1 text-[#B9AD9D] hover:text-[#F8F4EE] rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DCC7A1]"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
                         </div>
                       ))}
                     </div>

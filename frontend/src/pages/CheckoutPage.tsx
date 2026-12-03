@@ -5,6 +5,7 @@ import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
 import { Address } from '../types';
 import { isSafeCheckoutUrl } from '../utils/payment';
+import { Modal } from '../components/common/Modal';
 import {
   TextureCard,
   TextAnimate,
@@ -20,9 +21,11 @@ import {
   Smartphone,
   ExternalLink,
   Loader2,
-  X,
+  RefreshCw,
   AlertCircle,
 } from 'lucide-react';
+
+const MAX_POLL_DURATION_MS = 15 * 60 * 1000;
 
 interface ActiveSessionState {
   paymentId: string;
@@ -56,7 +59,9 @@ export const CheckoutPage: React.FC = () => {
   const [showYouPiModal, setShowYouPiModal] = useState(false);
   const [pollStatus, setPollStatus] = useState<string>('INITIATED');
   const [pollStatusMessage, setPollStatusMessage] = useState<string>('');
-  const pollTimerRef = useRef<any>(null);
+  const [checkingStatusNow, setCheckingStatusNow] = useState(false);
+  const pollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const pollStartRef = useRef<number>(0);
 
   const [showAddressForm, setShowAddressForm] = useState(false);
   const [newAddr, setNewAddr] = useState({
@@ -105,31 +110,68 @@ export const CheckoutPage: React.FC = () => {
     }
   };
 
-  const startPollingPaymentStatus = (paymentId: string, orderNumber: string) => {
-    if (pollTimerRef.current) clearInterval(pollTimerRef.current);
+  const stopPolling = () => {
+    if (pollTimerRef.current) {
+      clearInterval(pollTimerRef.current);
+      pollTimerRef.current = null;
+    }
+  };
 
-    pollTimerRef.current = setInterval(async () => {
-      try {
-        const res = await api.get(`/payments/youpipg/status/${paymentId}/`);
-        const { status, settlement_state, reconciliation_status } = res.data;
-        setPollStatus(status);
+  const checkPaymentStatusOnce = async (paymentId: string, orderNumber: string, manual = false) => {
+    if (!manual && Date.now() - pollStartRef.current >= MAX_POLL_DURATION_MS) {
+      stopPolling();
+      setPollStatusMessage(
+        'Payment polling paused after 15 minutes. Click "Check Status Now" to verify manually or switch to Cash on Delivery.'
+      );
+      return;
+    }
+    if (manual) setCheckingStatusNow(true);
+    try {
+      const res = await api.get(`/payments/youpipg/status/${paymentId}/`);
+      const { status, settlement_state, reconciliation_status } = res.data;
+      setPollStatus(status);
 
-        if (status === 'SUCCESS' || reconciliation_status === 'RECONCILED' || settlement_state === 'RECONCILED') {
-          clearInterval(pollTimerRef.current);
-          setPollStatusMessage('Payment verified and reconciled by bank! Redirecting...');
-          setTimeout(() => {
-            if (fetchCart) fetchCart();
-            navigate(`/order-confirmation/${orderNumber}`);
-          }, 1500);
-        } else if (status === 'OBSERVED_SUCCESS' || reconciliation_status === 'PENDING_BANK_RECONCILIATION') {
-          setPollStatusMessage('UPI payment detected in network. Verifying bank settlement...');
-        } else if (status === 'FAILED' || status === 'EXPIRED' || status === 'CANCELLED') {
-          clearInterval(pollTimerRef.current);
-          setPollStatusMessage(`Payment ${status.toLowerCase()}. You may retry or choose Cash on Delivery.`);
-        }
-      } catch (err) {
-        console.warn('Status poll warning:', err);
+      if (status === 'SUCCESS' || reconciliation_status === 'RECONCILED' || settlement_state === 'RECONCILED') {
+        stopPolling();
+        setPollStatusMessage('Payment verified and reconciled by bank! Redirecting...');
+        setTimeout(() => {
+          if (fetchCart) fetchCart();
+          navigate(`/order-confirmation/${orderNumber}`);
+        }, 1500);
+      } else if (status === 'OBSERVED_SUCCESS' || reconciliation_status === 'PENDING_BANK_RECONCILIATION') {
+        setPollStatusMessage('UPI payment detected in network. Verifying bank settlement...');
+      } else if (status === 'FAILED' || status === 'EXPIRED' || status === 'CANCELLED') {
+        stopPolling();
+        setPollStatusMessage(`Payment ${status.toLowerCase()}. You may retry or choose Cash on Delivery.`);
+      } else if (manual) {
+        setPollStatusMessage('Still awaiting UPI payment confirmation. Please complete payment in your UPI app.');
       }
+    } catch (err) {
+      console.warn('Status poll warning:', err);
+    } finally {
+      if (manual) setCheckingStatusNow(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!showYouPiModal || !activeSession) return;
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        checkPaymentStatusOnce(activeSession.paymentId, activeSession.orderNumber);
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
+  }, [showYouPiModal, activeSession]);
+
+  const startPollingPaymentStatus = (paymentId: string, orderNumber: string) => {
+    stopPolling();
+    pollStartRef.current = Date.now();
+
+    pollTimerRef.current = setInterval(() => {
+      if (document.visibilityState === 'hidden') return;
+      checkPaymentStatusOnce(paymentId, orderNumber);
     }, 2500);
   };
 
@@ -143,7 +185,7 @@ export const CheckoutPage: React.FC = () => {
     } catch (err) {
       console.warn('Could not notify cancellation:', err);
     }
-    if (pollTimerRef.current) clearInterval(pollTimerRef.current);
+    stopPolling();
     setShowYouPiModal(false);
     setActiveSession(null);
     setSubmitting(false);
@@ -341,26 +383,31 @@ export const CheckoutPage: React.FC = () => {
                     </LuxuryButton>
                   </form>
                 ) : (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    {addresses.map((addr) => (
-                      <div
-                        key={addr.id}
-                        onClick={() => setSelectedAddressId(addr.id)}
-                        className={`p-4 border rounded-sm cursor-pointer text-xs space-y-1 transition-all duration-300 ${
-                          selectedAddressId === addr.id
-                            ? 'border-[#DCC7A1] bg-[#11100E] text-[#F8F4EE]'
-                            : 'border-[#3B3027] bg-[#1C1916] text-[#B9AD9D] hover:border-[#6F4E37]'
-                        }`}
-                      >
-                        <div className="font-medium text-[#F8F4EE]">{addr.full_name}</div>
-                        <div className="text-[#B9AD9D]">{addr.street_line1}</div>
-                        <div className="text-[#B9AD9D]">
-                          {addr.city}, {addr.state} - {addr.postal_code}
-                        </div>
-                        <div className="text-[#DCC7A1] pt-1">Phone: {addr.phone}</div>
-                      </div>
-                    ))}
-                  </div>
+                  <fieldset className="space-y-3">
+                    <legend className="sr-only">Select Delivery Destination</legend>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      {addresses.map((addr) => (
+                        <button
+                          type="button"
+                          key={addr.id}
+                          onClick={() => setSelectedAddressId(addr.id)}
+                          aria-pressed={selectedAddressId === addr.id}
+                          className={`p-4 border rounded-sm cursor-pointer text-left w-full text-xs space-y-1 transition-all duration-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DCC7A1] ${
+                            selectedAddressId === addr.id
+                              ? 'border-[#DCC7A1] bg-[#11100E] text-[#F8F4EE]'
+                              : 'border-[#3B3027] bg-[#1C1916] text-[#B9AD9D] hover:border-[#6F4E37]'
+                          }`}
+                        >
+                          <div className="font-medium text-[#F8F4EE]">{addr.full_name}</div>
+                          <div className="text-[#B9AD9D]">{addr.street_line1}</div>
+                          <div className="text-[#B9AD9D]">
+                            {addr.city}, {addr.state} - {addr.postal_code}
+                          </div>
+                          <div className="text-[#DCC7A1] pt-1">Phone: {addr.phone}</div>
+                        </button>
+                      ))}
+                    </div>
+                  </fieldset>
                 )}
               </TextureCard>
             </RevealSection>
@@ -372,94 +419,116 @@ export const CheckoutPage: React.FC = () => {
                   2. Select Settlement Method
                 </h2>
 
-                {/* Option 1: YouPI Sovereign UPI */}
-                <div
-                  onClick={() => setPaymentMethod('YOUPI_UPI')}
-                  className={`p-5 border rounded-sm cursor-pointer transition-all duration-300 flex items-start gap-4 ${
-                    paymentMethod === 'YOUPI_UPI'
-                      ? 'border-[#DCC7A1] bg-[#11100E]'
-                      : 'border-[#3B3027] bg-[#1C1916] hover:border-[#6F4E37]'
-                  }`}
-                >
-                  <div
-                    className={`p-2.5 rounded-sm border mt-0.5 ${
-                      paymentMethod === 'YOUPI_UPI'
-                        ? 'bg-[#1C1916] border-[#DCC7A1] text-[#DCC7A1]'
-                        : 'bg-[#11100E] border-[#3B3027] text-[#B9AD9D]'
-                    }`}
-                  >
-                    <QrCode className="w-5 h-5" />
-                  </div>
-                  <div className="space-y-1.5 text-xs flex-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="font-medium text-[#F8F4EE] flex flex-wrap items-center gap-2">
-                        <span>UPI Direct Settlement (Google Pay, PhonePe, Paytm, BHIM, QR)</span>
-                        <span className="text-[10px] px-2 py-0.5 rounded-sm bg-[#3B3027] text-[#DCC7A1] uppercase font-mono">
-                          Instant Confirmation
-                        </span>
-                      </div>
-                      <span
-                        className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center shrink-0 ${
-                          paymentMethod === 'YOUPI_UPI' ? 'border-[#DCC7A1] bg-[#DCC7A1]' : 'border-[#6F4E37]'
-                        }`}
-                      >
-                        {paymentMethod === 'YOUPI_UPI' && <span className="w-1.5 h-1.5 rounded-full bg-[#11100E]" />}
-                      </span>
-                    </div>
-                    <p className="text-[#B9AD9D] font-light leading-relaxed">
-                      Zero gateway surcharge. Scan the dynamic UPI QR code or pay directly from your preferred UPI app on mobile. Real-time reconciliation via YouPI payment engine.
-                    </p>
-                    <div className="flex items-center gap-3 pt-1 text-[11px] text-[#DCC7A1]">
-                      <span className="flex items-center gap-1">
-                        <Smartphone className="w-3.5 h-3.5" /> GPay / PhonePe / Paytm
-                      </span>
-                      <span>•</span>
-                      <span className="flex items-center gap-1">
-                        <QrCode className="w-3.5 h-3.5" /> Scan &amp; Pay
-                      </span>
-                    </div>
-                  </div>
-                </div>
+                <fieldset className="space-y-4">
+                  <legend className="sr-only">Select Settlement Method</legend>
 
-                {/* Option 2: Cash on Delivery */}
-                <div
-                  onClick={() => setPaymentMethod('COD')}
-                  className={`p-5 border rounded-sm cursor-pointer transition-all duration-300 flex items-start gap-4 ${
-                    paymentMethod === 'COD'
-                      ? 'border-[#DCC7A1] bg-[#11100E]'
-                      : 'border-[#3B3027] bg-[#1C1916] hover:border-[#6F4E37]'
-                  }`}
-                >
-                  <div
-                    className={`p-2.5 rounded-sm border mt-0.5 ${
-                      paymentMethod === 'COD'
-                        ? 'bg-[#1C1916] border-[#DCC7A1] text-[#DCC7A1]'
-                        : 'bg-[#11100E] border-[#3B3027] text-[#B9AD9D]'
-                    }`}
-                  >
-                    <Banknote className="w-5 h-5" />
-                  </div>
-                  <div className="space-y-1.5 text-xs flex-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="font-medium text-[#F8F4EE] flex flex-wrap items-center gap-2">
-                        <span>Cash on Delivery (COD) / Inspection Upon Delivery</span>
-                        <span className="text-[10px] px-2 py-0.5 rounded-sm bg-[#3B3027] text-[#DCC7A1] uppercase font-mono">
-                          Available
-                        </span>
-                      </div>
-                      <span
-                        className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center shrink-0 ${
-                          paymentMethod === 'COD' ? 'border-[#DCC7A1] bg-[#DCC7A1]' : 'border-[#6F4E37]'
+                  {/* Option 1: YouPI Sovereign UPI */}
+                  <label className="block cursor-pointer">
+                    <input
+                      type="radio"
+                      name="paymentMethod"
+                      value="YOUPI_UPI"
+                      checked={paymentMethod === 'YOUPI_UPI'}
+                      onChange={() => setPaymentMethod('YOUPI_UPI')}
+                      className="peer sr-only"
+                    />
+                    <div
+                      className={`p-5 border rounded-sm transition-all duration-300 flex items-start gap-4 peer-focus-visible:ring-2 peer-focus-visible:ring-[#DCC7A1] ${
+                        paymentMethod === 'YOUPI_UPI'
+                          ? 'border-[#DCC7A1] bg-[#11100E]'
+                          : 'border-[#3B3027] bg-[#1C1916] hover:border-[#6F4E37]'
+                      }`}
+                    >
+                      <div
+                        className={`p-2.5 rounded-sm border mt-0.5 ${
+                          paymentMethod === 'YOUPI_UPI'
+                            ? 'bg-[#1C1916] border-[#DCC7A1] text-[#DCC7A1]'
+                            : 'bg-[#11100E] border-[#3B3027] text-[#B9AD9D]'
                         }`}
                       >
-                        {paymentMethod === 'COD' && <span className="w-1.5 h-1.5 rounded-full bg-[#11100E]" />}
-                      </span>
+                        <QrCode className="w-5 h-5" />
+                      </div>
+                      <div className="space-y-1.5 text-xs flex-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="font-medium text-[#F8F4EE] flex flex-wrap items-center gap-2">
+                            <span>UPI Direct Settlement (Google Pay, PhonePe, Paytm, BHIM, QR)</span>
+                            <span className="text-[10px] px-2 py-0.5 rounded-sm bg-[#3B3027] text-[#DCC7A1] uppercase font-mono">
+                              Instant Confirmation
+                            </span>
+                          </div>
+                          <span
+                            className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center shrink-0 ${
+                              paymentMethod === 'YOUPI_UPI' ? 'border-[#DCC7A1] bg-[#DCC7A1]' : 'border-[#6F4E37]'
+                            }`}
+                          >
+                            {paymentMethod === 'YOUPI_UPI' && <span className="w-1.5 h-1.5 rounded-full bg-[#11100E]" />}
+                          </span>
+                        </div>
+                        <p className="text-[#B9AD9D] font-light leading-relaxed">
+                          Zero gateway surcharge. Scan the dynamic UPI QR code or pay directly from your preferred UPI app on mobile. Real-time reconciliation via YouPI payment engine.
+                        </p>
+                        <div className="flex items-center gap-3 pt-1 text-[11px] text-[#DCC7A1]">
+                          <span className="flex items-center gap-1">
+                            <Smartphone className="w-3.5 h-3.5" /> GPay / PhonePe / Paytm
+                          </span>
+                          <span>•</span>
+                          <span className="flex items-center gap-1">
+                            <QrCode className="w-3.5 h-3.5" /> Scan &amp; Pay
+                          </span>
+                        </div>
+                      </div>
                     </div>
-                    <p className="text-[#B9AD9D] font-light leading-relaxed">
-                      Pay upon crate delivery and inspection at your destination site. Direct bank transfer / NEFT is also supported for corporate invoices.
-                    </p>
-                  </div>
-                </div>
+                  </label>
+
+                  {/* Option 2: Cash on Delivery */}
+                  <label className="block cursor-pointer">
+                    <input
+                      type="radio"
+                      name="paymentMethod"
+                      value="COD"
+                      checked={paymentMethod === 'COD'}
+                      onChange={() => setPaymentMethod('COD')}
+                      className="peer sr-only"
+                    />
+                    <div
+                      className={`p-5 border rounded-sm transition-all duration-300 flex items-start gap-4 peer-focus-visible:ring-2 peer-focus-visible:ring-[#DCC7A1] ${
+                        paymentMethod === 'COD'
+                          ? 'border-[#DCC7A1] bg-[#11100E]'
+                          : 'border-[#3B3027] bg-[#1C1916] hover:border-[#6F4E37]'
+                      }`}
+                    >
+                      <div
+                        className={`p-2.5 rounded-sm border mt-0.5 ${
+                          paymentMethod === 'COD'
+                            ? 'bg-[#1C1916] border-[#DCC7A1] text-[#DCC7A1]'
+                            : 'bg-[#11100E] border-[#3B3027] text-[#B9AD9D]'
+                        }`}
+                      >
+                        <Banknote className="w-5 h-5" />
+                      </div>
+                      <div className="space-y-1.5 text-xs flex-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="font-medium text-[#F8F4EE] flex flex-wrap items-center gap-2">
+                            <span>Cash on Delivery (COD) / Inspection Upon Delivery</span>
+                            <span className="text-[10px] px-2 py-0.5 rounded-sm bg-[#3B3027] text-[#DCC7A1] uppercase font-mono">
+                              Available
+                            </span>
+                          </div>
+                          <span
+                            className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center shrink-0 ${
+                              paymentMethod === 'COD' ? 'border-[#DCC7A1] bg-[#DCC7A1]' : 'border-[#6F4E37]'
+                            }`}
+                          >
+                            {paymentMethod === 'COD' && <span className="w-1.5 h-1.5 rounded-full bg-[#11100E]" />}
+                          </span>
+                        </div>
+                        <p className="text-[#B9AD9D] font-light leading-relaxed">
+                          Pay upon crate delivery and inspection at your destination site. Direct bank transfer / NEFT is also supported for corporate invoices.
+                        </p>
+                      </div>
+                    </div>
+                  </label>
+                </fieldset>
               </TextureCard>
             </RevealSection>
           </div>
@@ -540,25 +609,13 @@ export const CheckoutPage: React.FC = () => {
       </div>
 
       {/* YouPI Payment Modal Dialog */}
-      {showYouPiModal && activeSession && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#11100E]/85 backdrop-blur-sm p-4">
-          <TextureCard className="max-w-lg w-full p-6 sm:p-8 space-y-6 relative">
-            <div className="flex items-center justify-between border-b border-[#3B3027] pb-4">
-              <div>
-                <span className="text-[10px] uppercase tracking-[0.22em] text-[#DCC7A1] font-medium block">
-                  YouPI UPI Checkout
-                </span>
-                <h3 className="font-serif text-xl text-[#F8F4EE]">Order {activeSession.orderNumber}</h3>
-              </div>
-              <button
-                onClick={handleCancelSession}
-                className="text-[#B9AD9D] hover:text-[#F8F4EE] p-1.5 rounded-sm hover:bg-[#11100E] transition-colors"
-                title="Close and Cancel"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
+      <Modal
+        isOpen={showYouPiModal && Boolean(activeSession)}
+        onClose={handleCancelSession}
+        title={activeSession ? `YouPI UPI Checkout — Order ${activeSession.orderNumber}` : 'YouPI UPI Checkout'}
+      >
+        {activeSession && (
+          <div className="space-y-6">
             <div className="text-center space-y-3 py-2">
               <div className="inline-flex p-4 rounded-full bg-[#11100E] border border-[#3B3027] text-[#DCC7A1]">
                 {pollStatus === 'SUCCESS' ? (
@@ -584,7 +641,7 @@ export const CheckoutPage: React.FC = () => {
                   href={activeSession.checkoutUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="w-full py-3.5 bg-[#DCC7A1] text-[#11100E] text-xs uppercase tracking-[0.2em] font-medium rounded-sm hover:bg-[#E7D5B5] transition-colors flex items-center justify-center gap-2"
+                  className="w-full py-3.5 bg-[#DCC7A1] text-[#11100E] text-xs uppercase tracking-[0.2em] font-medium rounded-sm hover:bg-[#E7D5B5] transition-colors flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DCC7A1]"
                 >
                   <span>Open UPI Gateway Window</span>
                   <ExternalLink className="w-4 h-4" />
@@ -594,6 +651,22 @@ export const CheckoutPage: React.FC = () => {
                   Untrusted or invalid checkout URL detected. Please contact support.
                 </div>
               )}
+
+              <LuxuryButton
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => checkPaymentStatusOnce(activeSession.paymentId, activeSession.orderNumber, true)}
+                disabled={checkingStatusNow}
+                className="w-full"
+              >
+                {checkingStatusNow ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <RefreshCw className="w-4 h-4" />
+                )}
+                <span>Check Status Now</span>
+              </LuxuryButton>
 
               <LuxuryButton
                 type="button"
@@ -612,9 +685,9 @@ export const CheckoutPage: React.FC = () => {
                 Complete the payment in the gateway window or your UPI app. This dialog will update automatically upon bank settlement.
               </span>
             </div>
-          </TextureCard>
-        </div>
-      )}
+          </div>
+        )}
+      </Modal>
     </div>
   );
 };

@@ -95,7 +95,7 @@ def test_aud007_csv_exports_neutralize_formula_injection():
     assert tx_rows[1][2].startswith("'=CMD")
     assert tx_rows[1][7].startswith("'@HYPERLINK")
 
-    rep_tx_resp = client.get("/api/v1/admin/payments/reports/?type=summary&export=csv")
+    rep_tx_resp = client.get("/api/v1/admin/payments/reports/?type=daily&export=csv")
     assert rep_tx_resp.status_code == status.HTTP_200_OK
     rep_tx_rows = list(csv.reader(io.StringIO(rep_tx_resp.content.decode("utf-8"))))
     assert rep_tx_rows[1][7].startswith("'@HYPERLINK")
@@ -463,7 +463,7 @@ def test_aud023_dpdp_erasure_anonymizes_profile_and_quotes_and_settings_hides_db
 
     client = APIClient()
     client.force_authenticate(user=user)
-    del_res = client.delete("/api/v1/auth/profile/")
+    del_res = client.delete("/api/v1/auth/profile/", {"confirm_password": "Password123!"}, format="json")
     assert del_res.status_code == 200
 
     profile.refresh_from_db()

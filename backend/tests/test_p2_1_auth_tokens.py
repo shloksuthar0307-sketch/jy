@@ -105,7 +105,7 @@ def test_dpdp_profile_deletion_anonymizes_email_and_nulls_ip(auth_client, active
     )
     
     auth_client.force_authenticate(user=active_user)
-    resp = auth_client.delete("/api/v1/auth/profile/")
+    resp = auth_client.delete("/api/v1/auth/profile/", {"confirm_password": "ValidPassword123!"}, format="json")
     assert resp.status_code == status.HTTP_200_OK
     
     active_user.refresh_from_db()

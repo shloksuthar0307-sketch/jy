@@ -1,27 +1,72 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useAuth } from '../../context/AuthContext';
 import { useCart } from '../../context/CartContext';
-import { ShoppingBag, User as UserIcon, Menu, X, ChevronDown, Shield, CreditCard, ArrowUpRight } from 'lucide-react';
+import { api } from '../../services/api';
+import { Category } from '../../types';
+import { ShoppingBag, User as UserIcon, Menu, X, ChevronDown, Shield, CreditCard, ArrowUpRight, LogOut } from 'lucide-react';
 import { ARCHITECTURAL_EASE } from '../cult';
+
+const FALLBACK_CATEGORIES: Array<{ name: string; slug: string }> = [
+  { name: 'LED Mirrors', slug: 'led-mirrors' },
+  { name: 'Full-Length Mirrors', slug: 'full-length-mirrors' },
+  { name: 'Wall Mirrors', slug: 'wall-mirrors' },
+  { name: 'Custom Mirrors', slug: 'custom-mirrors' },
+  { name: 'CNC Partition Walls', slug: 'cnc-partition-walls' },
+  { name: 'Custom Long Door Handles', slug: 'custom-long-door-handles' },
+];
 
 export const Navbar: React.FC = () => {
   const { user, logout, isAdmin } = useAuth();
   const { itemCount } = useCart();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [productsDropdownOpen, setProductsDropdownOpen] = useState(false);
+  const [categories, setCategories] = useState<Array<{ name: string; slug: string }>>(FALLBACK_CATEGORIES);
+  const dropdownContainerRef = useRef<HTMLDivElement>(null);
+  const dropdownTriggerRef = useRef<HTMLButtonElement>(null);
   const navigate = useNavigate();
   const location = useLocation();
 
-  const categories = [
-    { name: 'LED Mirrors', slug: 'led-mirrors' },
-    { name: 'Full-Length Mirrors', slug: 'full-length-mirrors' },
-    { name: 'Wall Mirrors', slug: 'wall-mirrors' },
-    { name: 'Custom Mirrors', slug: 'custom-mirrors' },
-    { name: 'CNC Partition Walls', slug: 'cnc-partition-walls' },
-    { name: 'Custom Long Door Handles', slug: 'custom-long-door-handles' },
-  ];
+  useEffect(() => {
+    let active = true;
+    api
+      .get('/categories/')
+      .then((res) => {
+        if (!active) return;
+        const list: Category[] = Array.isArray(res.data) ? res.data : res.data?.results || [];
+        if (list.length > 0) {
+          setCategories(list.map((c) => ({ name: c.name, slug: c.slug })));
+        }
+      })
+      .catch(() => {
+        // Keep FALLBACK_CATEGORIES on network error
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!productsDropdownOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setProductsDropdownOpen(false);
+        dropdownTriggerRef.current?.focus();
+      }
+    };
+    const handleClickOutside = (e: MouseEvent) => {
+      if (dropdownContainerRef.current && !dropdownContainerRef.current.contains(e.target as Node)) {
+        setProductsDropdownOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('mousedown', handleClickOutside);
+    };
+  }, [productsDropdownOpen]);
 
   const isActivePath = (path: string) => location.pathname === path;
 
@@ -56,14 +101,18 @@ export const Navbar: React.FC = () => {
 
           {/* Categories Dropdown */}
           <div
+            ref={dropdownContainerRef}
             className="relative"
             onMouseEnter={() => setProductsDropdownOpen(true)}
             onMouseLeave={() => setProductsDropdownOpen(false)}
           >
-            <Link
-              to="/shop"
-              onClick={() => setProductsDropdownOpen(false)}
-              className={`flex items-center gap-1.5 py-2 transition-colors duration-300 ${
+            <button
+              ref={dropdownTriggerRef}
+              type="button"
+              aria-expanded={productsDropdownOpen}
+              aria-haspopup="menu"
+              onClick={() => setProductsDropdownOpen((prev) => !prev)}
+              className={`flex items-center gap-1.5 py-2 uppercase tracking-[0.12em] transition-colors duration-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DCC7A1] rounded-sm ${
                 isActivePath('/shop') ? 'text-[#DCC7A1]' : 'text-[#F8F4EE] hover:text-[#E7D5B5]'
               }`}
             >
@@ -73,11 +122,12 @@ export const Navbar: React.FC = () => {
                   productsDropdownOpen ? 'rotate-180' : ''
                 }`}
               />
-            </Link>
+            </button>
 
             <AnimatePresence>
               {productsDropdownOpen && (
                 <motion.div
+                  role="menu"
                   initial={{ opacity: 0, y: 8 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: 6 }}
@@ -86,7 +136,8 @@ export const Navbar: React.FC = () => {
                 >
                   <Link
                     to="/shop"
-                    className="flex items-center justify-between px-5 py-3 text-[11px] font-medium uppercase tracking-[0.18em] text-[#DCC7A1] hover:text-[#E7D5B5] hover:bg-[#11100E] border-b border-[#3B3027] transition-colors"
+                    role="menuitem"
+                    className="flex items-center justify-between px-5 py-3 text-[11px] font-medium uppercase tracking-[0.18em] text-[#DCC7A1] hover:text-[#E7D5B5] hover:bg-[#11100E] border-b border-[#3B3027] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DCC7A1]"
                     onClick={() => setProductsDropdownOpen(false)}
                   >
                     <span>View All Masterworks</span>
@@ -97,7 +148,8 @@ export const Navbar: React.FC = () => {
                       <Link
                         key={c.slug}
                         to={`/shop?category=${c.slug}`}
-                        className="flex items-center justify-between px-5 py-2.5 text-xs normal-case tracking-wide text-[#B9AD9D] hover:text-[#F8F4EE] hover:bg-[#11100E] transition-colors"
+                        role="menuitem"
+                        className="flex items-center justify-between px-5 py-2.5 text-xs normal-case tracking-wide text-[#B9AD9D] hover:text-[#F8F4EE] hover:bg-[#11100E] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DCC7A1]"
                         onClick={() => setProductsDropdownOpen(false)}
                       >
                         <span>{c.name}</span>
@@ -179,13 +231,26 @@ export const Navbar: React.FC = () => {
           )}
 
           {user ? (
-            <Link
-              to="/dashboard"
-              className="flex items-center gap-1.5 text-[#F8F4EE] hover:text-[#E7D5B5] p-1 text-xs transition-colors"
-            >
-              <UserIcon className="w-4 h-4 text-[#DCC7A1]" />
-              <span className="hidden md:inline font-medium tracking-wide">{user.first_name || 'Account'}</span>
-            </Link>
+            <div className="flex items-center gap-2">
+              <Link
+                to="/dashboard"
+                className="flex items-center gap-1.5 text-[#F8F4EE] hover:text-[#E7D5B5] p-1 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DCC7A1] rounded-sm"
+              >
+                <UserIcon className="w-4 h-4 text-[#DCC7A1]" />
+                <span className="hidden md:inline font-medium tracking-wide">{user.first_name || 'Account'}</span>
+              </Link>
+              <button
+                type="button"
+                onClick={async () => {
+                  await logout();
+                  navigate('/');
+                }}
+                className="hidden lg:inline-flex items-center gap-1 px-2.5 py-1 text-[11px] uppercase tracking-[0.14em] text-[#B9AD9D] hover:text-[#E7D5B5] border border-[#3B3027] hover:border-[#6F4E37] rounded-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DCC7A1]"
+              >
+                <LogOut className="w-3 h-3" />
+                <span>Sign Out</span>
+              </button>
+            </div>
           ) : (
             <Link
               to="/login"
