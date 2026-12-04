@@ -160,7 +160,8 @@ class YouPICreateSessionView(APIView):
             )
 
         lock_key = f"youpi_session_lock:{order.order_number}"
-        if not cache.add(lock_key, "1", timeout=15):
+        lock_token = uuid.uuid4().hex
+        if not cache.add(lock_key, lock_token, timeout=15):
             return Response(
                 {'error': 'Payment session creation is already in progress. Please wait a moment.'},
                 status=status.HTTP_409_CONFLICT
@@ -273,7 +274,8 @@ class YouPICreateSessionView(APIView):
                 'status': 'INITIATED'
             }, status=status.HTTP_201_CREATED)
         finally:
-            cache.delete(lock_key)
+            if cache.get(lock_key) == lock_token:
+                cache.delete(lock_key)
 
 
 class YouPIStatusView(APIView):
@@ -310,8 +312,8 @@ class YouPIStatusView(APIView):
                 # Reconciled from bank
                 if gw_stat == 'SUCCESS' and gw_settle == 'RECONCILED':
                     with transaction.atomic():
+                        order = Order.objects.select_for_update().get(id=payment.order_id)
                         payment = Payment.objects.select_for_update().get(id=payment.id)
-                        order = Order.objects.select_for_update().get(id=payment.order.id)
                         if payment.status not in TERMINAL_PAYMENT_STATUSES:
                             has_tampering, tamper_reason = verify_gateway_amount_and_payment_id(
                                 payment,

@@ -283,7 +283,7 @@ EMAIL_USE_TLS = os.getenv('EMAIL_USE_TLS', 'True').lower() == 'true'
 EMAIL_HOST_USER = os.getenv('EMAIL_HOST_USER', '')
 EMAIL_HOST_PASSWORD = os.getenv('EMAIL_HOST_PASSWORD', '')
 DEFAULT_FROM_EMAIL = os.getenv('DEFAULT_FROM_EMAIL', 'Jyoti Engineering <no-reply@jyotiengineering.example>')
-FRONTEND_URL = os.getenv('FRONTEND_URL', 'http://localhost:5173')
+FRONTEND_URL = os.getenv('FRONTEND_URL', 'http://localhost:5173' if DEBUG else '').strip()
 
 LOGGING = {
     'version': 1,
@@ -358,7 +358,7 @@ def validate_youpi_config(debug: bool, merchant_key, webhook_secret, base_url, c
         if not checkout_url or not checkout_url.startswith('https://'):
             raise ImproperlyConfigured(f"YOUPI_CHECKOUT_URL must use https:// when DEBUG=False: {checkout_url}")
 
-def validate_production_security(debug: bool, database_url: str, email_backend: str, redis_url: str, allowed_hosts: list, jwt_signing_key: str):
+def validate_production_security(debug: bool, database_url: str, email_backend: str, redis_url: str, allowed_hosts: list, jwt_signing_key: str, frontend_url: str = ''):
     if not debug:
         if not database_url or 'sqlite' in database_url.lower():
             raise ImproperlyConfigured("DATABASE_URL must be configured with a production database (e.g. PostgreSQL) when DEBUG=False.")
@@ -372,6 +372,13 @@ def validate_production_security(debug: bool, database_url: str, email_backend: 
             raise ImproperlyConfigured("JWT_SIGNING_KEY must be configured when DEBUG=False.")
         if jwt_signing_key == SECRET_KEY:
             raise ImproperlyConfigured("JWT_SIGNING_KEY must be distinct from SECRET_KEY when DEBUG=False.")
+        if not frontend_url or not frontend_url.strip():
+            raise ImproperlyConfigured("FRONTEND_URL must be configured when DEBUG=False.")
+        lower_frontend = frontend_url.strip().lower()
+        if not lower_frontend.startswith('https://'):
+            raise ImproperlyConfigured("FRONTEND_URL must start with https:// when DEBUG=False.")
+        if 'localhost' in lower_frontend or '127.0.0.1' in lower_frontend:
+            raise ImproperlyConfigured("FRONTEND_URL must not contain localhost or 127.0.0.1 when DEBUG=False.")
 
 
 if not DEBUG:
@@ -381,7 +388,8 @@ if not DEBUG:
         EMAIL_BACKEND,
         REDIS_URL,
         ALLOWED_HOSTS,
-        JWT_SIGNING_KEY
+        JWT_SIGNING_KEY,
+        FRONTEND_URL
     )
     if not CORS_ALLOWED_ORIGINS:
         raise ImproperlyConfigured("CORS_ALLOWED_ORIGINS must be configured when DEBUG=False.")

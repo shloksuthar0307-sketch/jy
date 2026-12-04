@@ -23,7 +23,7 @@
         Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
         X-Content-Type-Options "nosniff"
         X-Frame-Options "DENY"
-        Referrer-Policy "strict-origin-when-cross-origin"
+        Referrer-Policy "same-origin"
         Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(self)"
         -Server
     }
@@ -35,9 +35,21 @@
     }
     respond @admin_disallowed "Forbidden" 403
 
+    # Block direct access to private quotation attachments; must go through QuoteAttachmentDownloadView
+    @blocked_quote_attachments {
+        path /media/quotation_attachments /media/quotation_attachments/*
+    }
+    respond @blocked_quote_attachments "Forbidden" 403
+
     # Static assets served directly by Caddy
     handle_path /static/* {
         root * /var/www/static
+        file_server
+    }
+
+    # Public product/catalog media served directly by Caddy
+    handle_path /media/* {
+        root * /var/www/media
         file_server
     }
 
@@ -61,7 +73,7 @@
         Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
         X-Content-Type-Options "nosniff"
         X-Frame-Options "DENY"
-        Referrer-Policy "strict-origin-when-cross-origin"
+        Referrer-Policy "same-origin"
         Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(self)"
         Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: https://{$API_DOMAIN:api.jyotiengineering.com}; connect-src 'self' https://{$API_DOMAIN:api.jyotiengineering.com}; frame-src 'none'; frame-ancestors 'none'; base-uri 'self';"
     }

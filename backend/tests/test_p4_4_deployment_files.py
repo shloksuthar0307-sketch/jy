@@ -52,3 +52,21 @@ def test_deployment_manifests_exist_and_secure():
     backup_text = backup_sh.read_text(encoding="utf-8")
     assert "pg_dump" in backup_text
     assert "sha256sum" in backup_text
+
+    # 7. Stage 1 production hardening checks
+    assert "VITE_API_BASE_URL" in compose_text
+    assert "VITE_API_URL" not in compose_text
+    assert "VITE_YOUPI_CHECKOUT_HOST" in compose_text
+    assert "rm -rf /var/www/frontend/*" in compose_text
+    assert "REDISCLI_AUTH" in compose_text
+    assert "redis-cli -a" not in compose_text
+
+    assert "FRONTEND_URL=https://jyotiengineering.com" in env_text
+    assert "QUOTE_AV_SCAN=True" in env_text
+
+    assert "/media/*" in caddy_text
+    assert "/media/quotation_attachments/*" in caddy_text
+    assert "403" in caddy_text
+    assert 'Referrer-Policy "same-origin"' in caddy_text
+
+    assert "collectstatic --noinput" in docker_text

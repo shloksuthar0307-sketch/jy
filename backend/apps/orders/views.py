@@ -4,6 +4,7 @@ from django.conf import settings
 from django.utils import timezone
 from django.db import transaction, IntegrityError
 from rest_framework import generics, permissions, status
+from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -14,7 +15,7 @@ from .serializers import (
 )
 from .pricing import calculate_totals, quantize_money
 from apps.products.models import Product, ProductVariant
-from apps.core.models import Address, AuditLog
+from apps.core.models import Address, AuditLog, User
 from apps.core.views import get_client_ip
 from apps.core.throttling import CartThrottle
 
@@ -91,30 +92,45 @@ class CartItemAddView(APIView):
                     'error': 'The selected variant does not belong to this product.'
                 }, status=status.HTTP_400_BAD_REQUEST)
 
-        cart = get_or_create_cart(request, create=True)
+        adj = variant.price_adjustment if variant else Decimal('0.00')
+        if quantize_money(product.base_price + adj) <= Decimal('0.00'):
+            return Response({
+                'error': 'This product variant has no valid price. Please request a custom quote.'
+            }, status=status.HTTP_400_BAD_REQUEST)
 
-        existing_items = CartItem.objects.filter(cart=cart, product=product, variant=variant)
-        if not existing_items.exists():
-            current_line_items = CartItem.objects.filter(cart=cart).values('product', 'variant').distinct().count()
-            if current_line_items >= 50:
-                return Response(
-                    {'error': 'Cart line items limit reached. A cart cannot exceed 50 distinct items.'},
-                    status=status.HTTP_400_BAD_REQUEST
-                )
+        with transaction.atomic():
+            cart = get_or_create_cart(request, create=True)
+            if cart is None:
+                return Response({'error': 'Unable to initialize cart.'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+            Cart.objects.select_for_update().filter(id=cart.id).first()
+
             max_qty = getattr(product, 'max_order_quantity', 1000) or 1000
-            item = CartItem.objects.create(
-                cart=cart, product=product, variant=variant, quantity=min(quantity, max_qty)
-            )
-        else:
-            max_qty = getattr(product, 'max_order_quantity', 1000) or 1000
+            existing_items = CartItem.objects.select_for_update().filter(cart=cart, product=product, variant=variant)
             item = existing_items.first()
-            if existing_items.count() > 1:
-                total_qty = sum(i.quantity for i in existing_items)
-                existing_items.exclude(id=item.id).delete()
-                item.quantity = min(total_qty + quantity, max_qty)
+            if item is None:
+                current_line_items = CartItem.objects.filter(cart=cart).values('product', 'variant').distinct().count()
+                if current_line_items >= 50:
+                    return Response(
+                        {'error': 'Cart line items limit reached. A cart cannot exceed 50 distinct items.'},
+                        status=status.HTTP_400_BAD_REQUEST
+                    )
+                try:
+                    with transaction.atomic():
+                        CartItem.objects.create(
+                            cart=cart, product=product, variant=variant, quantity=min(quantity, max_qty)
+                        )
+                except IntegrityError:
+                    item = CartItem.objects.select_for_update().get(cart=cart, product=product, variant=variant)
+                    item.quantity = min(item.quantity + quantity, max_qty)
+                    item.save()
             else:
-                item.quantity = min(item.quantity + quantity, max_qty)
-            item.save()
+                if existing_items.count() > 1:
+                    total_qty = sum(i.quantity for i in existing_items)
+                    existing_items.exclude(id=item.id).delete()
+                    item.quantity = min(total_qty + quantity, max_qty)
+                else:
+                    item.quantity = min(item.quantity + quantity, max_qty)
+                item.save()
 
         return Response(CartSerializer(cart).data)
 
@@ -181,14 +197,6 @@ class CheckoutInitiateView(APIView):
         if not cart or not cart.items.exists():
             return Response({'error': 'Cart is empty.'}, status=status.HTTP_400_BAD_REQUEST)
 
-        # Cap open Pending orders per user to 3
-        pending_orders_count = Order.objects.filter(user=request.user, status='Pending').count()
-        if pending_orders_count >= 3:
-            return Response(
-                {'error': 'Maximum open pending orders limit reached (max 3). Please complete or cancel existing pending orders before placing a new one.'},
-                status=status.HTTP_400_BAD_REQUEST
-            )
-
         address_id = serializer.validated_data.get('shipping_address_id')
         try:
             addr = Address.objects.get(id=address_id, user=request.user)
@@ -215,9 +223,24 @@ class CheckoutInitiateView(APIView):
 
         try:
             with transaction.atomic():
-                cart_items = list(cart.items.select_for_update(of=('self',)).select_related('product', 'variant'))
+                # Lock User row before checking pending order cap to prevent concurrent bypass
+                User.objects.select_for_update().get(id=request.user.id)
+                pending_orders_count = Order.objects.filter(user=request.user, status='Pending').count()
+                if pending_orders_count >= 3:
+                    raise CheckoutValidationError(
+                        'Maximum open pending orders limit reached (max 3). Please complete or cancel existing pending orders before placing a new one.',
+                        status_code=status.HTTP_400_BAD_REQUEST
+                    )
+
+                cart_items = list(
+                    cart.items.select_for_update(of=('self',))
+                    .select_related('product', 'variant')
+                    .order_by('product_id', 'variant_id')
+                )
                 if not cart_items:
                     raise CheckoutValidationError('Cart is empty.', status_code=status.HTTP_400_BAD_REQUEST)
+
+                cart_items.sort(key=lambda item: (str(item.product_id), str(item.variant_id or '')))
 
                 # Phase 1: Validate all items, lock records, verify price and stock availability
                 item_validations = []
@@ -253,6 +276,11 @@ class CheckoutInitiateView(APIView):
 
                     adj = item.variant.price_adjustment if item.variant else Decimal('0.00')
                     unit_price = quantize_money(product.base_price + adj)
+                    if unit_price <= Decimal('0.00'):
+                        raise CheckoutValidationError(
+                            f"Product '{product.title}' has an invalid price. Please request a quote.",
+                            status_code=status.HTTP_400_BAD_REQUEST
+                        )
                     item_validations.append((item, product, variant, unit_price))
 
                 # Phase 2: All items are in stock and valid; now decrement stock
@@ -277,22 +305,26 @@ class CheckoutInitiateView(APIView):
                     random_suffix = secrets.token_hex(3).upper()
                     order_number = f"JY-ORD-{year}-{random_suffix}"
                     try:
-                        order = Order.objects.create(
-                            order_number=order_number,
-                            user=request.user,
-                            status='Pending',
-                            subtotal=totals['subtotal'],
-                            tax_amount=totals['tax_amount'],
-                            shipping_amount=totals['shipping_amount'],
-                            total_amount=totals['total_amount'],
-                            payment_status='Pending',
-                            shipping_address_snapshot=shipping_snapshot,
-                            billing_address_snapshot=shipping_snapshot
-                        )
+                        with transaction.atomic():
+                            order = Order.objects.create(
+                                order_number=order_number,
+                                user=request.user,
+                                status='Pending',
+                                subtotal=totals['subtotal'],
+                                tax_amount=totals['tax_amount'],
+                                shipping_amount=totals['shipping_amount'],
+                                total_amount=totals['total_amount'],
+                                payment_status='Pending',
+                                shipping_address_snapshot=shipping_snapshot,
+                                billing_address_snapshot=shipping_snapshot
+                            )
                         break
                     except IntegrityError:
                         if attempt == 4:
                             raise
+
+                if order is None:
+                    raise RuntimeError('Failed to allocate unique order number.')
 
                 for item in cart_items:
                     OrderItem.objects.create(
@@ -346,7 +378,7 @@ class AdminOrderListView(generics.ListAPIView):
 
     def get_queryset(self):
         qs = Order.objects.all().prefetch_related('items')
-        stat = self.request.query_params.get('status')
+        stat = self.request.query_params.get('status') if isinstance(self.request, Request) else self.request.GET.get('status')
         if stat:
             qs = qs.filter(status=stat)
         return qs
@@ -463,13 +495,33 @@ class AdminMarkCODPaidView(APIView):
         if not hasattr(order, 'payment') or order.payment.provider != 'COD':
             return Response({'error': 'Order is not a Cash on Delivery order.'}, status=status.HTTP_400_BAD_REQUEST)
 
+        if order.status in ('Cancelled', 'Returned', 'Refunded'):
+            return Response(
+                {'error': f"Cannot mark COD order as paid when order status is '{order.status}'."},
+                status=status.HTTP_409_CONFLICT
+            )
+
         if order.payment_status == 'Paid':
             return Response({'message': 'Order is already marked as paid.', 'order_number': order.order_number})
 
+        prev_payment_status = order.payment_status
         order.payment_status = 'Paid'
         order.payment.status = 'SUCCESS'
         order.payment.save()
         order.save()
+
+        AuditLog.objects.create(
+            user=request.user,
+            action='ORDER_COD_MARKED_PAID',
+            model_name='Order',
+            object_id=str(order.id),
+            ip_address=get_client_ip(request) or None,
+            changes_json={
+                'order_number': order.order_number,
+                'old_payment_status': prev_payment_status,
+                'new_payment_status': 'Paid',
+            }
+        )
 
         return Response({
             'message': 'Cash on Delivery payment recorded successfully.',

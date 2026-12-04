@@ -1,4 +1,5 @@
 import uuid
+from decimal import Decimal
 from django.db import models
 from django.conf import settings
 from apps.products.models import Product, ProductVariant
@@ -51,9 +52,12 @@ class CartItem(models.Model):
         if self.variant:
             if self.variant.product_id != self.product_id:
                 raise ValidationError("The selected variant does not belong to this product.")
-            self.unit_price_snapshot = quantize_money(self.product.base_price + self.variant.price_adjustment)
+            unit_price = quantize_money(self.product.base_price + self.variant.price_adjustment)
         else:
-            self.unit_price_snapshot = quantize_money(self.product.base_price)
+            unit_price = quantize_money(self.product.base_price)
+        if unit_price <= Decimal('0.00'):
+            raise ValidationError("Item unit price must be greater than zero.")
+        self.unit_price_snapshot = unit_price
         super().save(*args, **kwargs)
 
     @property

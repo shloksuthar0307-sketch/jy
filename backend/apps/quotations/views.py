@@ -356,21 +356,22 @@ class CustomerQuoteRespondView(APIView):
             for attempt in range(5):
                 order_number = f"JY-ORD-{year}-{secrets.token_hex(3).upper()}"
                 try:
-                    order = Order.objects.create(
-                        order_number=order_number,
-                        user=request.user,
-                        status='Pending',
-                        subtotal=quotation.subtotal,
-                        tax_amount=quotation.tax_amount,
-                        shipping_amount=quotation.shipping_amount,
-                        total_amount=quotation.total_amount,
-                        payment_status='Pending',
-                        shipping_address_snapshot={
-                            'project_location': quote_req.project_location,
-                            'quote_number': quote_req.quote_number
-                        },
-                        billing_address_snapshot={}
-                    )
+                    with transaction.atomic():
+                        order = Order.objects.create(
+                            order_number=order_number,
+                            user=request.user,
+                            status='Pending',
+                            subtotal=quotation.subtotal,
+                            tax_amount=quotation.tax_amount,
+                            shipping_amount=quotation.shipping_amount,
+                            total_amount=quotation.total_amount,
+                            payment_status='Pending',
+                            shipping_address_snapshot={
+                                'project_location': quote_req.project_location,
+                                'quote_number': quote_req.quote_number
+                            },
+                            billing_address_snapshot={}
+                        )
                     break
                 except IntegrityError:
                     if attempt == 4:

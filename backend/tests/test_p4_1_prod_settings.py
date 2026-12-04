@@ -102,3 +102,48 @@ def test_debug_false_validation_checks_fire():
             allowed_hosts=["jyotiengineering.com"],
             jwt_signing_key=""
         )
+
+    # 6. Missing, non-HTTPS, or localhost FRONTEND_URL
+    for bad_frontend in ["", "http://jyotiengineering.com", "https://localhost:5173", "https://127.0.0.1"]:
+        with pytest.raises(ImproperlyConfigured, match="FRONTEND_URL"):
+            validate_production_security(
+                debug=False,
+                database_url="postgres://user:pass@db:5432/jyotidb",
+                email_backend="django.core.mail.backends.smtp.EmailBackend",
+                redis_url="redis://localhost:6379/0",
+                allowed_hosts=["jyotiengineering.com"],
+                jwt_signing_key="a"*32,
+                frontend_url=bad_frontend,
+            )
+
+    # Valid configuration passes
+    validate_production_security(
+        debug=False,
+        database_url="postgres://user:pass@db:5432/jyotidb",
+        email_backend="django.core.mail.backends.smtp.EmailBackend",
+        redis_url="redis://redis:6379/0",
+        allowed_hosts=["jyotiengineering.com"],
+        jwt_signing_key="a"*32,
+        frontend_url="https://jyotiengineering.com",
+    )
+
+
+@pytest.mark.django_db
+def test_healthcheck_returns_503_when_db_unhealthy():
+    from rest_framework.test import APIClient
+    client = APIClient()
+    with patch('apps.communications.views.connection.cursor', side_effect=Exception("DB down")):
+        res = client.get('/api/v1/health/')
+    assert res.status_code == 503
+    assert res.data['status'] == 'degraded'
+
+
+@pytest.mark.django_db
+def test_healthcheck_returns_503_when_redis_configured_and_unhealthy(settings):
+    from rest_framework.test import APIClient
+    settings.REDIS_URL = "redis://redis:6379/0"
+    client = APIClient()
+    with patch('apps.communications.views.cache.set', side_effect=Exception("Redis down")):
+        res = client.get('/api/v1/health/')
+    assert res.status_code == 503
+    assert res.data['status'] == 'degraded'

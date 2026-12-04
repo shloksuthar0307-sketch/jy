@@ -9,7 +9,7 @@ from decimal import Decimal
 from urllib.parse import urlencode
 
 from django.conf import settings
-from django.db import connection, transaction
+from django.db import IntegrityError, connection, transaction
 from django.db.models import Avg, Count, F, Max, Q, Sum
 from django.db.models.functions import TruncDate, TruncMonth, TruncWeek
 from django.http import HttpResponse
@@ -602,14 +602,15 @@ class AdminWebhookRetryView(APIView):
         utr = payload.get('utr', '')
 
         with transaction.atomic():
-            order = Order.objects.filter(order_number=order_id).first()
+            webhook = WebhookDelivery.objects.select_for_update().get(id=webhook.id)
+            order = Order.objects.select_for_update().filter(order_number=order_id).first()
             if not order:
                 webhook.error_message = f"Order {order_id} not found."
                 webhook.retry_count += 1
                 webhook.save()
                 return Response({'error': f"Associated order '{order_id}' not found."}, status=status.HTTP_404_NOT_FOUND)
 
-            payment = Payment.objects.filter(order=order).first()
+            payment = Payment.objects.select_for_update().filter(order=order).first()
             if not payment:
                 payment = Payment.objects.create(
                     order=order,
@@ -789,22 +790,28 @@ class AdminManualReconcileActionView(APIView):
         settlement_ref = serializer.validated_data.get('settlement_reference', '').strip()
         notes = serializer.validated_data.get('notes', '').strip()
 
+        query = Q(gateway_payment_id=pk)
+        if is_valid_uuid(pk):
+            query |= Q(id=pk)
+
+        try:
+            payment_ref = Payment.objects.values('id', 'order_id').get(query)
+        except Payment.DoesNotExist:
+            return Response({'error': 'Payment record not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        if not payment_ref.get('order_id'):
+            return Response({'error': 'Payment has no associated order.'}, status=status.HTTP_400_BAD_REQUEST)
+
         with transaction.atomic():
-            query = Q(gateway_payment_id=pk)
-            if is_valid_uuid(pk):
-                query |= Q(id=pk)
-
             try:
-                payment = Payment.objects.select_for_update(of=('self',)).get(query)
-            except Payment.DoesNotExist:
-                return Response({'error': 'Payment record not found.'}, status=status.HTTP_404_NOT_FOUND)
-
-            if not getattr(payment, 'order', None):
-                return Response({'error': 'Payment has no associated order.'}, status=status.HTTP_400_BAD_REQUEST)
-            try:
-                order = Order.objects.select_for_update(of=('self',)).get(id=payment.order.id)
+                order = Order.objects.select_for_update(of=('self',)).get(id=payment_ref['order_id'])
             except Order.DoesNotExist:
                 return Response({'error': 'Associated order record not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+            try:
+                payment = Payment.objects.select_for_update(of=('self',)).get(id=payment_ref['id'])
+            except Payment.DoesNotExist:
+                return Response({'error': 'Payment record not found.'}, status=status.HTTP_404_NOT_FOUND)
             prev_state = {
                 'status': payment.status,
                 'settlement_state': payment.settlement_state,
@@ -1058,8 +1065,8 @@ class AdminRefundsView(APIView):
                     status=status.HTTP_400_BAD_REQUEST
                 )
 
-            # Check existing refunds to prevent over-refunding
-            prior_refunds = payment.refund_records.exclude(status='REJECTED').aggregate(
+            # Check existing refunds to prevent over-refunding (exclude REJECTED and FAILED disbursements)
+            prior_refunds = payment.refund_records.exclude(status__in=['REJECTED', 'FAILED']).aggregate(
                 s=Sum('amount')
             )['s'] or Decimal('0.00')
 
@@ -1108,14 +1115,23 @@ class AdminRefundActionView(APIView):
             if not check_admin_password_confirmation(request):
                 return Response({'error': 'Fresh password confirmation required for this administrative action.'}, status=status.HTTP_403_FORBIDDEN)
 
-        with transaction.atomic():
-            if not is_valid_uuid(pk):
-                return Response({'error': 'Refund record not found.'}, status=status.HTTP_404_NOT_FOUND)
+        if not is_valid_uuid(pk):
+            return Response({'error': 'Refund record not found.'}, status=status.HTTP_404_NOT_FOUND)
 
+        try:
+            refund_ids = RefundRecord.objects.values('id', 'order_id', 'payment_id').get(id=pk)
+        except RefundRecord.DoesNotExist:
+            return Response({'error': 'Refund record not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        with transaction.atomic():
+            order = Order.objects.select_for_update(of=('self',)).get(id=refund_ids['order_id'])
+            payment = Payment.objects.select_for_update(of=('self',)).get(id=refund_ids['payment_id'])
             try:
-                refund = RefundRecord.objects.select_for_update().select_related('payment', 'order').get(id=pk)
+                refund = RefundRecord.objects.select_for_update(of=('self',)).get(id=refund_ids['id'])
             except RefundRecord.DoesNotExist:
                 return Response({'error': 'Refund record not found.'}, status=status.HTTP_404_NOT_FOUND)
+            refund.order = order
+            refund.payment = payment
 
             prev_status = refund.status
 
@@ -1198,6 +1214,27 @@ class AdminRefundActionView(APIView):
         return Response(RefundRecordSerializer(refund).data)
 
 
+def ensure_default_upi_account():
+    """Idempotently seeds the initial Jyoti Engineering default UPI account if none exists."""
+    if GatewayAccountConfig.objects.exists():
+        return None
+    default_vpa = getattr(settings, 'YOUPI_DEFAULT_VPA', 'jyotiengineering@icici')
+    default_name = 'Jyoti Engineering Works Primary UPI'
+    account, _ = GatewayAccountConfig.objects.get_or_create(
+        account_identifier=default_vpa,
+        defaults={
+            'account_name': default_name,
+            'bank_name': 'ICICI Bank Corporate',
+            'provider_type': 'UPI_DIRECT',
+            'is_active': True,
+            'is_primary': True,
+            'qr_data_string': f"upi://pay?{urlencode({'pa': default_vpa, 'pn': 'Jyoti Engineering Works', 'cu': 'INR'})}",
+            'connectivity_status': 'CONFIGURED',
+        }
+    )
+    return account
+
+
 class AdminUpiQrView(APIView):
     """
     Manages UPI payment accounts and QR configurations.
@@ -1210,22 +1247,6 @@ class AdminUpiQrView(APIView):
 
     def get(self, request):
         configs = GatewayAccountConfig.objects.all()
-
-        # If empty, seed initial Jyoti Engineering default account
-        if not configs.exists():
-            default_vpa = getattr(settings, 'YOUPI_DEFAULT_VPA', 'jyotiengineering@icici')
-            default_name = 'Jyoti Engineering Works Primary UPI'
-            GatewayAccountConfig.objects.create(
-                account_identifier=default_vpa,
-                account_name=default_name,
-                bank_name='ICICI Bank Corporate',
-                provider_type='UPI_DIRECT',
-                is_active=True,
-                is_primary=True,
-                qr_data_string=f"upi://pay?{urlencode({'pa': default_vpa, 'pn': 'Jyoti Engineering Works', 'cu': 'INR'})}",
-                connectivity_status='CONFIGURED'
-            )
-            configs = GatewayAccountConfig.objects.all()
 
         return Response({
             'accounts': GatewayAccountConfigSerializer(configs, many=True).data,
@@ -1250,27 +1271,33 @@ class AdminUpiQrView(APIView):
 
         qr_data_string = f"upi://pay?{urlencode({'pa': account_id, 'pn': account_name, 'cu': 'INR'})}"
 
-        with transaction.atomic():
-            if is_primary:
-                GatewayAccountConfig.objects.filter(is_primary=True).update(is_primary=False)
+        try:
+            with transaction.atomic():
+                if is_primary:
+                    GatewayAccountConfig.objects.filter(is_primary=True).update(is_primary=False)
 
-            account = GatewayAccountConfig.objects.create(
-                account_identifier=account_id,
-                account_name=account_name,
-                bank_name=bank_name,
-                is_active=True,
-                is_primary=is_primary,
-                qr_data_string=qr_data_string,
-                connectivity_status='ACTIVE'
-            )
+                account = GatewayAccountConfig.objects.create(
+                    account_identifier=account_id,
+                    account_name=account_name,
+                    bank_name=bank_name,
+                    is_active=True,
+                    is_primary=is_primary,
+                    qr_data_string=qr_data_string,
+                    connectivity_status='ACTIVE'
+                )
 
-            log_admin_action(
-                request=request,
-                action='CREATE_UPI_ACCOUNT',
-                target_type='GATEWAY_CONFIG',
-                target_id=account.id,
-                new_state={'identifier': account_id, 'name': account_name},
-                reason='Created new UPI Account.'
+                log_admin_action(
+                    request=request,
+                    action='CREATE_UPI_ACCOUNT',
+                    target_type='GATEWAY_CONFIG',
+                    target_id=account.id,
+                    new_state={'identifier': account_id, 'name': account_name},
+                    reason='Created new UPI Account.'
+                )
+        except IntegrityError:
+            return Response(
+                {'error': f"A UPI account with identifier '{account_id}' already exists."},
+                status=status.HTTP_409_CONFLICT
             )
 
         return Response(GatewayAccountConfigSerializer(account).data, status=status.HTTP_201_CREATED)
